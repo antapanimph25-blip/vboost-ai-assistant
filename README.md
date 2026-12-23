@@ -1,0 +1,77 @@
+# VBOOST AI ASSISTANT
+
+Web dashboard asisten pengelolaan tugas **Like** dan **Follow** untuk **YouTube**, **Instagram**, **TikTok**, dan **Threads**. Dirancang khusus agar **mudah dipakai pemula**, **nyaman di HP Android**, dan **aman tanpa bot otomatis**.
+
+---
+
+## Fitur Tahap 1 (MVP)
+
+- **Dashboard Utama:** Ringkasan total tugas, status aktif, selesai terverifikasi, total reward, dan progres per platform.
+- **Pembaca & Pengelompok Tautan Cerdas:** Tempel 1 atau banyak tautan sekaligus (termasuk salinan pesan dari WhatsApp/Telegram) — otomatis mengenali platform, jenis konten (video, shorts, reels, post, profil, thread), saran aksi (`Like`/`Follow`), membersihkan parameter pelacak, dan mendeteksi duplikat.
+- **Daftar Tugas per Platform:** Filter cepat untuk YouTube, Instagram, TikTok, Threads, status (`Pending`, `In Progress`, `Completed`), jenis tindakan (`Like` / `Follow`), serta kolom pencarian.
+- **Alur Konfirmasi & Bukti Valid:**
+  - `Pending` → Konfirmasi manual sebelum membuka tautan resmi → `In Progress`
+  - `In Progress` → Centang konfirmasi manual + isi bukti (catatan / tautan bukti / screenshot) + sesuaikan reward → `Completed`
+- **Pencatatan Reward & Buku Besar:** Satu tugas terverifikasi menghasilkan tepat satu catatan reward (bebas hitung ganda).
+- **Riwayat Tugas (Audit Trail):** Rekam jejak lengkap perubahan status, waktu, dan reward.
+- **Statistik Visual:** Grafik donat status, batang reward per platform, dan tren 7 hari terakhir.
+- **Backup & Pulihkan JSON:** Ekspor dan impor data lokal agar aman saat ganti HP atau membersihkan browser.
+- **Responsif Android & PWA-ready:** Navigasi bawah ramah jempol dan `manifest.json` untuk dipasang ke layar utama Android.
+
+---
+
+## Komitmen Keamanan
+
+- **Tidak** melakukan Like atau Follow massal secara otomatis.
+- **Tidak** menggunakan bot engagement palsu.
+- **Tidak** pernah meminta password atau OTP akun media sosial.
+- **Tidak** menyimpan session cookie atau token login secara tidak aman.
+- **Tidak** mengklaim tugas `Completed` sebelum ada konfirmasi manual dan bukti yang valid.
+
+---
+
+## Dokumentasi Proyek
+
+- [Rencana Pengerjaan](docs/RENCANA_PENGERJAAN.md)
+- [Struktur Database](docs/STRUKTUR_DATABASE.md) & [`database/schema.sql`](database/schema.sql)
+- [Desain Dashboard](docs/DESAIN_DASHBOARD.md)
+
+---
+
+## Cara Menggunakan dari Android (Tanpa Coding)
+
+### Opsi 1 — Deploy Gratis di GitHub Pages (Paling Mudah)
+1. Buka repositori `vboost-ai-assistant` di GitHub lewat browser Android.
+2. Masuk ke **Settings → Pages**.
+3. Pada bagian **Source**, pilih **Deploy from a branch** → branch `main` → folder `/ (root)` → klik **Save**.
+4. Tunggu sekitar 1–2 menit. Buka tautan `https://<username>.github.io/vboost-ai-assistant/` di Google Chrome Android.
+5. Ketuk menu titik tiga `⋮` di Chrome → pilih **Tambahkan ke layar utama (Add to Home screen)** agar terasa seperti aplikasi HP.
+
+### Opsi 2 — Jalankan Secara Lokal (Laptop / Termux)
+```bash
+python3 -m http.server 8000
+```
+Lalu buka `http://localhost:8000` di browser Anda.
+
+---
+
+## Struktur Folder
+
+```text
+vboost-ai-assistant/
+├── index.html          # Halaman utama aplikasi
+├── manifest.json       # Konfigurasi layar utama Android (PWA)
+├── assets/
+│   └── icon.svg        # Ikon aplikasi
+├── css/
+│   └── styles.css      # Desain responsif Android-first
+├── js/
+│   ├── config.js       # Konfigurasi platform, ikon & data contoh
+│   ├── linkParser.js   # Pembaca & pengelompok tautan otomatis
+│   ├── storage.js      # Penyimpanan lokal + validasi bukti wajib
+│   ├── ui.js           # Komponen tampilan & grafik SVG
+│   └── app.js          # Logika interaksi & modal konfirmasi
+├── database/
+│   └── schema.sql      # Skema SQL siap migrasi ke Supabase/PostgreSQL
+└── docs/               # Rencana, struktur database & desain dashboard
+```
