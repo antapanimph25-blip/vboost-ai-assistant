@@ -49,10 +49,28 @@ import {
   renderAddView,
   renderHistoryView,
   renderStatsView,
-  renderSettingsView
+  renderSettingsView,
+  renderVBoostWorkView
 } from './ui.js';
 
-const VALID_VIEWS = ['dashboard', 'tasks', 'assistant', 'add', 'history', 'stats', 'settings'];
+import {
+  VBOOST_PLATFORMS,
+  VBOOST_STATUSES,
+  addVBoostWorkSession,
+  deleteVBoostWorkSession,
+  exportVBoostWorkJson,
+  getVBoostWorkSession,
+  getVBoostWorkState,
+  getVBoostWorkWarning,
+  importVBoostWorkJson,
+  initVBoostWorkStorage,
+  parseVBoostTaskText,
+  setVBoostPayoutTarget,
+  transitionVBoostWorkSession,
+  updateVBoostWorkSession
+} from './vboostWork.js';
+
+const VALID_VIEWS = ['dashboard', 'tasks', 'vboost-work', 'assistant', 'add', 'history', 'stats', 'settings'];
 
 const appState = {
   view: 'dashboard',
@@ -68,6 +86,22 @@ const appState = {
   parsedResults: [],
   assistantDraft: '',
   assistantAnalyzed: false,
+  vboostFilters: {
+    platform: 'all',
+    status: 'all',
+    search: ''
+  },
+  vboostPasteDraft: '',
+  vboostDraft: null,
+  vboostDraftWarnings: [],
+  vboostEditingId: null,
+  vboostSelectedId: null,
+  vboostProofDraft: null,
+  vboostTimer: {
+    sessionId: null,
+    remaining: null,
+    intervalId: null
+  },
   verifyProofState: {
     type: 'note',
     fileName: '',
@@ -79,6 +113,24 @@ const appState = {
 
 function taskRewardUnit(task) {
   return REWARD_UNITS.includes(task?.rewardUnit) ? task.rewardUnit : getSettings().rewardUnit;
+}
+
+function defaultVBoostDraft() {
+  return {
+    platform: 'instagram',
+    action: 'like',
+    title: '',
+    targetUrl: '',
+    linkedAccount: '',
+    instruction: '',
+    rewardUsd: 0,
+    slotsRemaining: null,
+    slotsTotal: null,
+    durationSeconds: null,
+    proofRequired: true,
+    proofType: 'screenshot',
+    notes: ''
+  };
 }
 
 let mainEl;
@@ -130,6 +182,7 @@ function updateNavActiveState() {
   const viewTitles = {
     dashboard: 'Dashboard',
     tasks: 'Daftar Tugas',
+    'vboost-work': 'Kerja VBoost',
     assistant: 'AI Task Manager',
     add: 'Tambah Tautan',
     history: 'Riwayat',
@@ -156,6 +209,19 @@ function renderApp() {
         filters: appState.filters,
         settings,
         hasSample: sample
+      });
+      break;
+    case 'vboost-work':
+      html = renderVBoostWorkView({
+        workState: getVBoostWorkState(),
+        filters: appState.vboostFilters,
+        pasteDraft: appState.vboostPasteDraft,
+        draft: appState.vboostDraft || defaultVBoostDraft(),
+        draftWarnings: appState.vboostDraftWarnings,
+        editingId: appState.vboostEditingId,
+        selectedId: appState.vboostSelectedId,
+        proofDraft: appState.vboostProofDraft,
+        timer: appState.vboostTimer
       });
       break;
     case 'assistant': {
@@ -515,6 +581,101 @@ function showAssistantAddConfirmation() {
   `);
 }
 
+function vboostTransitionCopy(session, nextStatus) {
+  const startVerb = session.platform === 'surfing' ? 'Visit' : 'Start';
+  const copy = {
+    in_progress: {
+      title: `Konfirmasi Sudah ${startVerb}`,
+      description: `Status lokal hanya berubah bila Anda sudah menekan ${startVerb} sendiri di cabinet VBoost. Aplikasi tidak menekan tombol tersebut.`,
+      checkbox: `Saya sudah menekan ${startVerb} sendiri di cabinet VBoost.`,
+      confirm: 'Tandai In progress'
+    },
+    proof_ready: {
+      title: 'Konfirmasi Pengerjaan Manual',
+      description: 'Pastikan tugas sudah dikerjakan manual dengan akun tertaut yang benar dan bukti lokal sudah disimpan bila wajib.',
+      checkbox: 'Saya sudah mengerjakan tugas ini secara manual di aplikasi/situs resmi.',
+      confirm: 'Tandai Bukti siap'
+    },
+    submitted: {
+      title: 'Konfirmasi Bukti Terkirim',
+      description: 'Status lokal hanya berubah bila bukti sudah Anda kirim sendiri melalui cabinet VBoost.',
+      checkbox: 'Saya sudah mengirim bukti sendiri di cabinet VBoost.',
+      confirm: 'Tandai Bukti terkirim'
+    },
+    in_review: {
+      title: 'Tandai In Review',
+      description: 'Gunakan status ini bila cabinet menampilkan tugas sedang ditinjau.',
+      checkbox: 'Cabinet menampilkan status In review untuk tugas ini.',
+      confirm: 'Tandai In review'
+    },
+    paid: {
+      title: 'Tandai Paid',
+      description: 'Gunakan status ini hanya bila cabinet/History menampilkan tugas sudah Paid. Setelah Paid, catatan terkunci kecuali catatan pribadi.',
+      checkbox: 'Cabinet menampilkan tugas ini sudah Paid.',
+      confirm: 'Tandai Paid'
+    },
+    rejected: {
+      title: 'Tandai Rejected',
+      description: 'Salin alasan penolakan dari cabinet agar appeal dapat disiapkan.',
+      checkbox: 'Cabinet menampilkan tugas ini Rejected.',
+      confirm: 'Tandai Rejected'
+    },
+    appeal: {
+      title: 'Konfirmasi Appeal',
+      description: 'Status lokal hanya berubah bila appeal sudah Anda ajukan sendiri di History & appeals.',
+      checkbox: 'Saya sudah mengajukan appeal sendiri di cabinet VBoost.',
+      confirm: 'Tandai Appeal'
+    },
+    queued: {
+      title: 'Antre Ulang Tugas',
+      description: 'Catatan lokal kembali ke antrean. Anda tetap harus menekan Start/Visit lagi sendiri di cabinet bila mengambil tugas baru.',
+      checkbox: 'Saya paham tugas ini kembali menjadi catatan antrean lokal.',
+      confirm: 'Antre ulang'
+    }
+  };
+  return copy[nextStatus] || {
+    title: `Ubah ke ${VBOOST_STATUSES[nextStatus]}`,
+    description: 'Konfirmasi perubahan status lokal.',
+    checkbox: 'Saya sudah memeriksa status di cabinet.',
+    confirm: 'Simpan status'
+  };
+}
+
+function showVBoostTransitionModal(sessionId, nextStatus) {
+  const session = getVBoostWorkSession(sessionId);
+  if (!session) return;
+  const copy = vboostTransitionCopy(session, nextStatus);
+  openModal(`
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title">${escapeHtml(copy.title)}</h2>
+        <p class="modal-subtitle">${escapeHtml(VBOOST_PLATFORMS[session.platform].label)} · ${escapeHtml(session.title)}</p>
+      </div>
+      <button type="button" class="icon-btn" data-action="close-modal" aria-label="Tutup">${ICONS.close}</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:14px; color:var(--ink-secondary); line-height:1.55;">${escapeHtml(copy.description)}</p>
+      ${nextStatus === 'rejected' ? `
+        <div class="form-field">
+          <label for="vboost-rejection-reason" class="form-label">Alasan penolakan dari cabinet</label>
+          <textarea id="vboost-rejection-reason" class="textarea" maxlength="1000" placeholder="Tulis alasan persis seperti yang tampil di cabinet">${escapeHtml(session.rejectionReason || '')}</textarea>
+        </div>
+      ` : ''}
+      <label class="check-card">
+        <input type="checkbox" id="vboost-transition-confirm" />
+        <span class="check-card-label">${escapeHtml(copy.checkbox)}</span>
+      </label>
+      <div id="modal-error-slot"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-action="close-modal">Batal</button>
+      <button type="button" class="btn btn-primary" data-action="vboost-confirm-transition" data-session-id="${escapeHtml(session.id)}" data-next-status="${escapeHtml(nextStatus)}">
+        ${ICONS.check}<span>${escapeHtml(copy.confirm)}</span>
+      </button>
+    </div>
+  `);
+}
+
 function showConfirmModal({ title, description, confirmLabel, confirmClass = 'btn-danger-soft', onConfirmAction, payload = '' }) {
   openModal(`
     <div class="modal-header">
@@ -569,6 +730,61 @@ function compressImageFile(file) {
     reader.onerror = () => resolve(null);
     reader.readAsDataURL(file);
   });
+}
+
+function collectVBoostDraftFromForm() {
+  const optionalNumber = (id) => {
+    const value = document.getElementById(id)?.value;
+    return value === '' || value === undefined ? null : Number(value);
+  };
+  return {
+    platform: document.getElementById('vboost-platform')?.value || 'other',
+    action: document.getElementById('vboost-action')?.value || 'manual',
+    title: document.getElementById('vboost-title')?.value || '',
+    targetUrl: document.getElementById('vboost-target-url')?.value || '',
+    linkedAccount: document.getElementById('vboost-linked-account')?.value || '',
+    instruction: document.getElementById('vboost-instruction')?.value || '',
+    rewardUsd: document.getElementById('vboost-reward')?.value || 0,
+    slotsRemaining: optionalNumber('vboost-slots-remaining'),
+    slotsTotal: optionalNumber('vboost-slots-total'),
+    durationSeconds: optionalNumber('vboost-duration'),
+    proofRequired: Boolean(document.getElementById('vboost-proof-required')?.checked),
+    proofType: document.getElementById('vboost-proof-type')?.value || 'note_or_screenshot',
+    notes: document.getElementById('vboost-notes')?.value || ''
+  };
+}
+
+function stopVBoostTimer() {
+  if (appState.vboostTimer.intervalId) {
+    window.clearInterval(appState.vboostTimer.intervalId);
+    appState.vboostTimer.intervalId = null;
+  }
+}
+
+function startVBoostTimer(session) {
+  stopVBoostTimer();
+  const duration = Number(session.durationSeconds) || 0;
+  if (!duration) {
+    showToast('Isi durasi surfing pada sesi ini terlebih dahulu.', 'warn');
+    return;
+  }
+  if (appState.vboostTimer.sessionId !== session.id
+    || appState.vboostTimer.remaining === null
+    || appState.vboostTimer.remaining <= 0) {
+    appState.vboostTimer.remaining = duration;
+  }
+  appState.vboostTimer.sessionId = session.id;
+  const tick = () => {
+    appState.vboostTimer.remaining = Math.max(0, appState.vboostTimer.remaining - 1);
+    const el = document.getElementById('vboost-timer-value');
+    if (el) el.textContent = String(appState.vboostTimer.remaining);
+    if (appState.vboostTimer.remaining <= 0) {
+      stopVBoostTimer();
+      showToast('Timer surfing selesai. Selesaikan captcha keluar sendiri di cabinet/situs tujuan.', 'info');
+    }
+  };
+  appState.vboostTimer.intervalId = window.setInterval(tick, 1000);
+  showToast('Timer manual dimulai. Timer tidak membuka situs atau mengklik apa pun.', 'info');
 }
 
 /* =====================================================================
@@ -904,6 +1120,207 @@ function handleGlobalClick(e) {
       break;
     }
 
+    case 'vboost-parse-paste': {
+      appState.vboostPasteDraft = document.getElementById('vboost-paste-input')?.value || '';
+      if (!appState.vboostPasteDraft.trim()) {
+        showToast('Tempel teks kartu tugas dari cabinet terlebih dahulu.', 'warn');
+        break;
+      }
+      const parsed = parseVBoostTaskText(appState.vboostPasteDraft);
+      appState.vboostDraft = parsed.draft;
+      appState.vboostDraftWarnings = parsed.warnings;
+      appState.vboostEditingId = null;
+      renderApp();
+      showToast('Pratinjau dibuat. Periksa dan edit sebelum menyimpan.', 'success');
+      break;
+    }
+
+    case 'vboost-clear-paste':
+      appState.vboostPasteDraft = '';
+      renderApp();
+      break;
+
+    case 'vboost-clear-draft':
+      appState.vboostDraft = defaultVBoostDraft();
+      appState.vboostDraftWarnings = [];
+      appState.vboostEditingId = null;
+      renderApp();
+      break;
+
+    case 'vboost-select': {
+      const sessionId = actionBtn.getAttribute('data-session-id');
+      appState.vboostSelectedId = sessionId;
+      appState.vboostProofDraft = null;
+      renderApp();
+      document.getElementById('vboost-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      break;
+    }
+
+    case 'vboost-copy': {
+      const session = getVBoostWorkSession(actionBtn.getAttribute('data-session-id'));
+      if (!session) break;
+      const text = [session.title, session.instruction].filter(Boolean).join('\n');
+      if (navigator.clipboard && text) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast('Judul/instruksi disalin.', 'success'))
+          .catch(() => showToast('Gagal menyalin otomatis. Salin manual dari kartu.', 'warn'));
+      } else {
+        showToast('Clipboard tidak tersedia. Salin manual dari kartu.', 'info');
+      }
+      break;
+    }
+
+    case 'vboost-edit': {
+      const session = getVBoostWorkSession(actionBtn.getAttribute('data-session-id'));
+      if (!session) break;
+      appState.vboostEditingId = session.id;
+      appState.vboostSelectedId = session.id;
+      appState.vboostDraft = {
+        platform: session.platform,
+        action: session.action,
+        title: session.title,
+        targetUrl: session.targetUrl,
+        linkedAccount: session.linkedAccount,
+        instruction: session.instruction,
+        rewardUsd: session.rewardUsd,
+        slotsRemaining: session.slotsRemaining,
+        slotsTotal: session.slotsTotal,
+        durationSeconds: session.durationSeconds,
+        proofRequired: session.proofRequired,
+        proofType: session.proofType,
+        notes: session.notes
+      };
+      appState.vboostDraftWarnings = [];
+      renderApp();
+      document.getElementById('vboost-work-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      break;
+    }
+
+    case 'vboost-delete': {
+      const session = getVBoostWorkSession(actionBtn.getAttribute('data-session-id'));
+      if (!session) break;
+      showConfirmModal({
+        title: 'Hapus Catatan Kerja Ini?',
+        description: `Catatan lokal "${session.title}" akan dihapus. Tugas dan status di cabinet VBoost tidak berubah.`,
+        confirmLabel: 'Ya, Hapus Catatan',
+        onConfirmAction: 'vboost-confirm-delete',
+        payload: session.id
+      });
+      break;
+    }
+
+    case 'vboost-confirm-delete': {
+      const res = deleteVBoostWorkSession(payload);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        break;
+      }
+      if (appState.vboostSelectedId === payload) appState.vboostSelectedId = null;
+      if (appState.vboostEditingId === payload) appState.vboostEditingId = null;
+      closeModal();
+      renderApp();
+      showToast('Catatan Mode Kerja VBoost dihapus.', 'info');
+      break;
+    }
+
+    case 'vboost-transition':
+      showVBoostTransitionModal(
+        actionBtn.getAttribute('data-session-id'),
+        actionBtn.getAttribute('data-next-status')
+      );
+      break;
+
+    case 'vboost-confirm-transition': {
+      const checked = Boolean(document.getElementById('vboost-transition-confirm')?.checked);
+      if (!checked) {
+        showModalError('Harap centang konfirmasi manual terlebih dahulu.');
+        return;
+      }
+      const sessionId = actionBtn.getAttribute('data-session-id');
+      const nextStatus = actionBtn.getAttribute('data-next-status');
+      const session = getVBoostWorkSession(sessionId);
+      const proofDraft = appState.vboostProofDraft?.sessionId === sessionId
+        ? appState.vboostProofDraft
+        : null;
+      const res = transitionVBoostWorkSession(sessionId, nextStatus, {
+        confirmedStarted: checked,
+        confirmedManual: checked,
+        confirmedSubmitted: checked,
+        confirmedAppeal: checked,
+        rejectionReason: document.getElementById('vboost-rejection-reason')?.value || session?.rejectionReason || '',
+        proofNote: proofDraft?.proofNote ?? session?.proofNote,
+        proofScreenshot: proofDraft?.screenshot ?? session?.proofScreenshot
+      });
+      if (!res.ok) {
+        showModalError(res.error);
+        return;
+      }
+      appState.vboostSelectedId = sessionId;
+      appState.vboostProofDraft = null;
+      closeModal();
+      renderApp();
+      showToast(`Status lokal berubah menjadi ${VBOOST_STATUSES[nextStatus]}.`, 'success');
+      break;
+    }
+
+    case 'vboost-save-proof': {
+      const sessionId = actionBtn.getAttribute('data-session-id');
+      const session = getVBoostWorkSession(sessionId);
+      if (!session) break;
+      const proofDraft = appState.vboostProofDraft?.sessionId === sessionId
+        ? appState.vboostProofDraft
+        : null;
+      const res = updateVBoostWorkSession(sessionId, {
+        proofNote: document.getElementById('vboost-proof-note')?.value || '',
+        proofScreenshot: proofDraft?.screenshot ?? session.proofScreenshot
+      });
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        break;
+      }
+      appState.vboostSelectedId = sessionId;
+      appState.vboostProofDraft = null;
+      renderApp();
+      showToast('Bukti lokal disimpan. Kirim bukti ke cabinet tetap dilakukan sendiri bila diminta.', 'success');
+      break;
+    }
+
+    case 'vboost-timer-start': {
+      const session = getVBoostWorkSession(actionBtn.getAttribute('data-session-id'));
+      if (session) startVBoostTimer(session);
+      break;
+    }
+
+    case 'vboost-timer-pause':
+      stopVBoostTimer();
+      showToast('Timer surfing dijeda.', 'info');
+      break;
+
+    case 'vboost-timer-reset': {
+      const session = getVBoostWorkSession(actionBtn.getAttribute('data-session-id'));
+      stopVBoostTimer();
+      appState.vboostTimer.sessionId = session?.id || null;
+      appState.vboostTimer.remaining = session?.durationSeconds || null;
+      renderApp();
+      break;
+    }
+
+    case 'vboost-export': {
+      const json = exportVBoostWorkJson();
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `vboost-work-backup-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Backup Mode Kerja VBoost berhasil diunduh.', 'success');
+      break;
+    }
+
     case 'export-backup': {
       const json = exportBackupJson();
       const blob = new Blob([json], { type: 'application/json' });
@@ -1000,6 +1417,40 @@ function handleGlobalInput(e) {
     return;
   }
 
+  if (target.id === 'vboost-paste-input') {
+    appState.vboostPasteDraft = target.value;
+    return;
+  }
+
+  if (target.id === 'vboost-search-input') {
+    appState.vboostFilters.search = target.value;
+    const caretPos = target.selectionStart;
+    renderApp();
+    const fresh = document.getElementById('vboost-search-input');
+    if (fresh) {
+      fresh.focus();
+      fresh.setSelectionRange(caretPos, caretPos);
+    }
+    return;
+  }
+
+  if (target.id === 'vboost-proof-note') {
+    const selectedId = document.querySelector('[data-action="vboost-save-proof"]')?.getAttribute('data-session-id')
+      || appState.vboostSelectedId
+      || null;
+    if (selectedId) {
+      const session = getVBoostWorkSession(selectedId);
+      appState.vboostProofDraft = {
+        sessionId: selectedId,
+        proofNote: target.value,
+        screenshot: appState.vboostProofDraft?.sessionId === selectedId
+          ? appState.vboostProofDraft.screenshot
+          : session?.proofScreenshot || null
+      };
+    }
+    return;
+  }
+
   const parsedField = target.getAttribute('data-parsed-field');
   if (parsedField) {
     const idx = Number(target.getAttribute('data-index'));
@@ -1021,6 +1472,18 @@ async function handleGlobalChange(e) {
 
   if (target.id === 'task-action-filter') {
     appState.filters.action = target.value;
+    renderApp();
+    return;
+  }
+
+  if (target.id === 'vboost-platform-filter') {
+    appState.vboostFilters.platform = target.value;
+    renderApp();
+    return;
+  }
+
+  if (target.id === 'vboost-status-filter') {
+    appState.vboostFilters.status = target.value;
     renderApp();
     return;
   }
@@ -1083,6 +1546,70 @@ async function handleGlobalChange(e) {
     return;
   }
 
+  if (target.id === 'vboost-proof-file' && target.files && target.files[0]) {
+    const file = target.files[0];
+    const sessionId = document.querySelector('[data-action="vboost-save-proof"]')?.getAttribute('data-session-id')
+      || appState.vboostSelectedId;
+    const session = sessionId ? getVBoostWorkSession(sessionId) : null;
+    if (!session) {
+      showToast('Pilih sesi kerja terlebih dahulu.', 'warn');
+      target.value = '';
+      return;
+    }
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+      showToast('Pilih screenshot JPG, PNG, atau WebP yang valid.', 'error');
+      target.value = '';
+      return;
+    }
+    if (!file.size || file.size > 15 * 1024 * 1024) {
+      showToast('Ukuran screenshot harus lebih dari 0 dan maksimal 15 MB.', 'error');
+      target.value = '';
+      return;
+    }
+    const dataUrl = await compressImageFile(file);
+    if (!isSafeImageDataUrl(dataUrl)) {
+      showToast('Screenshot tidak dapat dibaca sebagai gambar valid. Pilih file lain.', 'error');
+      target.value = '';
+      return;
+    }
+    appState.vboostSelectedId = session.id;
+    appState.vboostProofDraft = {
+      sessionId: session.id,
+      proofNote: document.getElementById('vboost-proof-note')?.value || session.proofNote || '',
+      screenshot: {
+        fileName: file.name.replace(/[\\/]/g, '-'),
+        mime: 'image/jpeg',
+        sizeKb: Math.round((file.size / 1024) * 10) / 10,
+        dataUrl,
+        addedAt: new Date().toISOString()
+      }
+    };
+    renderApp();
+    showToast('Screenshot siap. Tekan Simpan bukti lokal untuk menyimpannya.', 'info');
+    return;
+  }
+
+  if (target.id === 'vboost-import-input' && target.files && target.files[0]) {
+    const file = target.files[0];
+    try {
+      const text = await file.text();
+      const res = importVBoostWorkJson(text);
+      if (res.ok) {
+        appState.vboostSelectedId = null;
+        appState.vboostEditingId = null;
+        appState.vboostProofDraft = null;
+        renderApp();
+        showToast(`Backup Mode Kerja dipulihkan: ${res.count} sesi dimuat.`, 'success');
+      } else {
+        showToast(res.error, 'error');
+      }
+    } catch {
+      showToast('Gagal membaca file backup Mode Kerja VBoost.', 'error');
+    }
+    target.value = '';
+    return;
+  }
+
   if (target.id === 'import-backup-input' && target.files && target.files[0]) {
     const file = target.files[0];
     try {
@@ -1102,6 +1629,44 @@ async function handleGlobalChange(e) {
 }
 
 function handleGlobalSubmit(e) {
+  if (e.target.id === 'vboost-work-form') {
+    e.preventDefault();
+    const confirmed = Boolean(document.getElementById('vboost-confirm-save')?.checked);
+    const draft = collectVBoostDraftFromForm();
+    appState.vboostDraft = draft;
+    if (!confirmed) {
+      showToast('Centang konfirmasi pratinjau sebelum menyimpan catatan lokal.', 'warn');
+      return;
+    }
+    const res = appState.vboostEditingId
+      ? updateVBoostWorkSession(appState.vboostEditingId, draft)
+      : addVBoostWorkSession(draft);
+    if (!res.ok) {
+      showToast(res.error, 'error');
+      return;
+    }
+    appState.vboostSelectedId = res.session.id;
+    appState.vboostEditingId = null;
+    appState.vboostDraft = defaultVBoostDraft();
+    appState.vboostDraftWarnings = [];
+    appState.vboostPasteDraft = '';
+    renderApp();
+    showToast('Sesi disimpan sebagai antrean lokal. Tekan Start/Visit sendiri di cabinet saat siap.', 'success');
+    return;
+  }
+
+  if (e.target.id === 'vboost-payout-form') {
+    e.preventDefault();
+    const res = setVBoostPayoutTarget(document.getElementById('vboost-payout-target')?.value);
+    if (!res.ok) {
+      showToast(res.error, 'error');
+      return;
+    }
+    renderApp();
+    showToast('Target payout pribadi disimpan secara lokal.', 'success');
+    return;
+  }
+
   if (e.target.id === 'settings-form') {
     e.preventDefault();
     const rewardUnit = document.getElementById('setting-unit')?.value || 'Poin';
@@ -1119,6 +1684,7 @@ function handleGlobalSubmit(e) {
 
 function boot() {
   initStorage();
+  initVBoostWorkStorage();
 
   mainEl = document.getElementById('app-main');
   modalRootEl = document.getElementById('modal-root');
@@ -1152,6 +1718,8 @@ function boot() {
   renderApp();
   const warning = getStorageWarning();
   if (warning) showToast(warning, 'warn');
+  const vboostWarning = getVBoostWorkWarning();
+  if (vboostWarning) showToast(vboostWarning, 'warn');
 }
 
 document.addEventListener('DOMContentLoaded', boot);

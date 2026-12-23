@@ -22,6 +22,19 @@ import {
   TASK_MANAGER_EXAMPLES,
   buildTaskManagerPlan
 } from './taskManager.js';
+import {
+  VBOOST_ACTIONS,
+  VBOOST_HISTORY_URL,
+  VBOOST_PLATFORM_LIST,
+  VBOOST_PLATFORMS,
+  VBOOST_PROOF_TYPES,
+  VBOOST_STATUSES,
+  buildVBoostChecklist,
+  filterVBoostWorkSessions,
+  formatUsd,
+  hasRequiredProof,
+  summarizeVBoostWork
+} from './vboostWork.js';
 
 function formatRewardBreakdown(totals, preferredUnit) {
   const safeTotals = totals && typeof totals === 'object' ? totals : {};
@@ -295,11 +308,15 @@ export function renderDashboardView({ tasks, rewardEntries = null, stats, settin
           <p class="page-subtitle">Ringkasan tugas Like &amp; Follow manual lintas 4 platform resmi.</p>
         </div>
         <div class="page-header-actions">
+          <button type="button" class="btn btn-primary" data-nav="vboost-work">
+            ${ICONS.checkCircle}
+            <span>Kerja VBoost</span>
+          </button>
           <button type="button" class="btn btn-secondary" data-nav="assistant">
             ${ICONS.tasks}
             <span>AI Task Manager</span>
           </button>
-          <button type="button" class="btn btn-primary" data-nav="add">
+          <button type="button" class="btn btn-secondary" data-nav="add">
             ${ICONS.plus}
             <span>Tambah Tautan Tugas</span>
           </button>
@@ -394,6 +411,22 @@ export function renderDashboardView({ tasks, rewardEntries = null, stats, settin
               </div>
             </div>
             ${renderStatusDonut(stats)}
+          </section>
+
+          <section class="card assistant-dashboard-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Mode Kerja VBoost</h2>
+                <p class="card-desc">Pendamping manual cabinet: antrean, checklist, bukti lokal, dan status Paid/Rejected.</p>
+              </div>
+            </div>
+            <p class="card-desc">
+              Aplikasi tidak terhubung langsung ke akun VBoost. Anda tetap menekan Start/Visit dan mengirim bukti sendiri di cabinet.
+            </p>
+            <button type="button" class="btn btn-primary btn-sm" data-nav="vboost-work">
+              ${ICONS.checkCircle}
+              <span>Buka Kerja VBoost</span>
+            </button>
           </section>
 
           <section class="card assistant-dashboard-card">
@@ -1230,6 +1263,498 @@ export function renderSettingsView({ settings, hasSample }) {
           <div class="policy-item">${ICONS.shield}<span><strong>Siap Integrasi Resmi:</strong> Seluruh tautan diarahkan ke domain resmi. Tahap lanjutan dapat terhubung ke database cloud sesuai <code>database/schema.sql</code>.</span></div>
         </div>
       </section>
+    </div>
+  `;
+}
+
+/**
+ * 7. MODE KERJA VBOOST — pendamping manual cabinet (Tahap 2C)
+ * Semua teks dari pengguna/cabinet yang ditempel selalu di-escape.
+ */
+
+function vboostStatusBadge(status) {
+  const label = VBOOST_STATUSES[status] || status;
+  return `<span class="badge vboost-status vboost-status-${escapeHtml(status)}"><span class="badge-dot"></span>${escapeHtml(label)}</span>`;
+}
+
+function vboostTransitionButtons(session) {
+  const id = escapeHtml(session.id);
+  const button = (next, label, className = 'btn-primary') => `
+    <button type="button" class="btn ${className} btn-sm" data-action="vboost-transition" data-session-id="${id}" data-next-status="${escapeHtml(next)}">
+      <span>${escapeHtml(label)}</span>
+    </button>`;
+  switch (session.status) {
+    case 'queued':
+      return button('in_progress', session.platform === 'surfing' ? 'Saya sudah Visit' : 'Saya sudah Start');
+    case 'in_progress':
+      return button('proof_ready', 'Pengerjaan manual selesai', 'btn-success');
+    case 'proof_ready':
+      return button('submitted', 'Bukti sudah dikirim', 'btn-success');
+    case 'submitted':
+      return [
+        button('in_review', 'Tandai In review', 'btn-soft'),
+        button('paid', 'Tandai Paid', 'btn-success'),
+        button('rejected', 'Tandai Rejected', 'btn-danger-soft')
+      ].join('');
+    case 'in_review':
+      return [
+        button('paid', 'Tandai Paid', 'btn-success'),
+        button('rejected', 'Tandai Rejected', 'btn-danger-soft')
+      ].join('');
+    case 'rejected':
+      return [
+        button('appeal', 'Appeal sudah diajukan', 'btn-soft'),
+        button('queued', 'Antre ulang', 'btn-secondary')
+      ].join('');
+    case 'appeal':
+      return [
+        button('in_review', 'Kembali In review', 'btn-soft'),
+        button('paid', 'Tandai Paid', 'btn-success'),
+        button('rejected', 'Ditolak lagi', 'btn-danger-soft')
+      ].join('');
+    default:
+      return '<span class="badge badge-completed">Paid terkunci</span>';
+  }
+}
+
+function renderVBoostChecklist(session) {
+  const steps = buildVBoostChecklist(session);
+  return `
+    <ol class="vboost-checklist" aria-label="Checklist pengerjaan manual VBoost">
+      ${steps.map((step) => `
+        <li class="${step.done ? 'is-done' : ''} ${step.current ? 'is-current' : ''}">
+          <span class="vboost-check-mark" aria-hidden="true">${step.done ? ICONS.check : ICONS.clock}</span>
+          <span>${escapeHtml(step.label)}</span>
+        </li>
+      `).join('')}
+    </ol>
+  `;
+}
+
+function renderVBoostSessionCard(session, selectedId) {
+  const platform = VBOOST_PLATFORMS[session.platform];
+  const slots = session.slotsRemaining !== null && session.slotsTotal !== null
+    ? `${session.slotsRemaining}/${session.slotsTotal} slot`
+    : session.slotsRemaining !== null
+      ? `${session.slotsRemaining} slot tersisa`
+      : 'Slot tidak dicatat';
+  const proofReady = hasRequiredProof(session);
+  return `
+    <article class="task-card vboost-session-card ${session.id === selectedId ? 'is-selected' : ''}" data-vboost-session="${escapeHtml(session.id)}">
+      <div class="task-top">
+        <div class="task-main">
+          <div class="task-badges">
+            ${vboostStatusBadge(session.status)}
+            <span class="badge badge-neutral">${escapeHtml(platform.label)} · ${escapeHtml(VBOOST_ACTIONS[session.action])}</span>
+            <span class="badge ${proofReady ? 'badge-proof' : 'badge-neutral'}">${session.proofRequired ? `Bukti: ${escapeHtml(VBOOST_PROOF_TYPES[session.proofType])}` : 'Bukti tidak wajib'}</span>
+          </div>
+          <h3 class="task-title">${escapeHtml(session.title)}</h3>
+          <p class="task-url mono">${escapeHtml(session.targetUrl || platform.cabinetUrl)}</p>
+        </div>
+        <div class="task-reward-box">
+          <div class="task-reward-val">${escapeHtml(formatUsd(session.rewardUsd))}</div>
+          <div class="task-reward-sub">${escapeHtml(slots)}</div>
+        </div>
+      </div>
+
+      ${session.linkedAccount ? `<p class="card-desc">Akun tertaut: <strong>${escapeHtml(session.linkedAccount)}</strong></p>` : ''}
+      ${session.durationSeconds ? `<p class="card-desc">Durasi surfing: <strong>${escapeHtml(session.durationSeconds)} detik</strong> · satu kunjungan aktif · captcha keluar diselesaikan sendiri.</p>` : ''}
+      ${session.instruction ? `<p class="card-desc vboost-instruction">${escapeHtml(session.instruction)}</p>` : ''}
+      <div class="vboost-warning">${ICONS.info}<span>${escapeHtml(platform.warning)}</span></div>
+      ${session.status === 'rejected' || session.status === 'appeal'
+        ? `<div class="form-error">Alasan penolakan: ${escapeHtml(session.rejectionReason)}</div>`
+        : ''}
+      ${session.proofScreenshot && isSafeImageDataUrl(session.proofScreenshot.dataUrl)
+        ? `<div class="task-proof-box"><img src="${escapeHtml(session.proofScreenshot.dataUrl)}" alt="Screenshot bukti lokal" class="task-proof-thumb" /><div><strong>Screenshot bukti tersimpan lokal</strong><br /><span>${escapeHtml(session.proofScreenshot.fileName)}</span></div></div>`
+        : ''}
+      ${session.proofNote ? `<div class="task-proof-box">${ICONS.checkCircle}<div><strong>Catatan bukti</strong><br /><span>${escapeHtml(session.proofNote)}</span></div></div>` : ''}
+
+      ${renderVBoostChecklist(session)}
+
+      <div class="task-actions vboost-actions">
+        <a class="btn btn-secondary btn-sm" href="${escapeHtml(platform.cabinetUrl)}" target="_blank" rel="noopener noreferrer">
+          ${ICONS.external}<span>Buka cabinet</span>
+        </a>
+        ${session.targetUrl ? `
+          <a class="btn btn-soft btn-sm" href="${escapeHtml(session.targetUrl)}" target="_blank" rel="noopener noreferrer">
+            ${ICONS.external}<span>Buka target</span>
+          </a>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm" data-action="vboost-copy" data-session-id="${escapeHtml(session.id)}">
+          ${ICONS.copy}<span>Salin judul/instruksi</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="vboost-select" data-session-id="${escapeHtml(session.id)}">
+          <span>Detail &amp; bukti</span>
+        </button>
+        ${vboostTransitionButtons(session)}
+      </div>
+      <div class="task-actions vboost-actions vboost-card-tools">
+        <button type="button" class="btn btn-ghost btn-sm" data-action="vboost-edit" data-session-id="${escapeHtml(session.id)}" ${session.status === 'paid' ? 'disabled' : ''}>
+          ${ICONS.edit}<span>Edit</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="vboost-delete" data-session-id="${escapeHtml(session.id)}">
+          ${ICONS.trash}<span>Hapus catatan</span>
+        </button>
+        <span class="form-hint">Diperbarui ${escapeHtml(formatDateTime(session.updatedAt))}</span>
+      </div>
+    </article>
+  `;
+}
+
+function vboostOptions(options, selected) {
+  return Object.entries(options).map(([value, label]) => `
+    <option value="${escapeHtml(value)}" ${value === selected ? 'selected' : ''}>${escapeHtml(label)}</option>
+  `).join('');
+}
+
+function renderVBoostDraftForm({ draft, editingId, warnings }) {
+  const platform = VBOOST_PLATFORMS[draft.platform] || VBOOST_PLATFORMS.other;
+  return `
+    <form id="vboost-work-form" class="vboost-form">
+      <div class="form-row">
+        <div class="form-field">
+          <label for="vboost-platform" class="form-label">Platform</label>
+          <select id="vboost-platform" class="select">
+            ${VBOOST_PLATFORM_LIST.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === draft.platform ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="vboost-action" class="form-label">Aksi</label>
+          <select id="vboost-action" class="select">${vboostOptions(VBOOST_ACTIONS, draft.action)}</select>
+        </div>
+      </div>
+      <div class="form-field">
+        <label for="vboost-title" class="form-label">Judul / target tugas</label>
+        <input id="vboost-title" class="input" maxlength="240" value="${escapeHtml(draft.title || '')}" placeholder="Contoh: username, judul video, domain surfing, atau deskripsi singkat" required />
+      </div>
+      <div class="form-row">
+        <div class="form-field">
+          <label for="vboost-target-url" class="form-label">URL target (opsional)</label>
+          <input id="vboost-target-url" class="input" type="url" value="${escapeHtml(draft.targetUrl || '')}" placeholder="https://..." />
+          <span class="form-hint">Isi hanya bila URL tampil di cabinet/setelah Start. Bagian cabinet: ${escapeHtml(platform.cabinetUrl)}</span>
+        </div>
+        <div class="form-field">
+          <label for="vboost-linked-account" class="form-label">Label akun tertaut (opsional)</label>
+          <input id="vboost-linked-account" class="input" maxlength="80" value="${escapeHtml(draft.linkedAccount || '')}" placeholder="Nama/username saja — jangan password" />
+        </div>
+      </div>
+      <div class="form-field">
+        <label for="vboost-instruction" class="form-label">Instruksi dari cabinet</label>
+        <textarea id="vboost-instruction" class="textarea" maxlength="2000" placeholder="Tempel atau tulis instruksi tugas">${escapeHtml(draft.instruction || '')}</textarea>
+      </div>
+      <div class="vboost-form-grid">
+        <div class="form-field">
+          <label for="vboost-reward" class="form-label">Reward (USD)</label>
+          <input id="vboost-reward" class="input num" type="number" min="0" step="0.000001" value="${escapeHtml(draft.rewardUsd ?? 0)}" required />
+        </div>
+        <div class="form-field">
+          <label for="vboost-slots-remaining" class="form-label">Slot tersisa</label>
+          <input id="vboost-slots-remaining" class="input num" type="number" min="0" step="1" value="${draft.slotsRemaining ?? ''}" />
+        </div>
+        <div class="form-field">
+          <label for="vboost-slots-total" class="form-label">Total slot</label>
+          <input id="vboost-slots-total" class="input num" type="number" min="0" step="1" value="${draft.slotsTotal ?? ''}" />
+        </div>
+        <div class="form-field">
+          <label for="vboost-duration" class="form-label">Durasi detik</label>
+          <input id="vboost-duration" class="input num" type="number" min="1" step="1" value="${draft.durationSeconds ?? ''}" placeholder="Surfing: 5/10/20" />
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="check-card">
+          <input type="checkbox" id="vboost-proof-required" ${draft.proofRequired ? 'checked' : ''} />
+          <span class="check-card-label">Bukti wajib sebelum status Bukti siap</span>
+        </label>
+        <div class="form-field">
+          <label for="vboost-proof-type" class="form-label">Jenis bukti</label>
+          <select id="vboost-proof-type" class="select">${vboostOptions(VBOOST_PROOF_TYPES, draft.proofType)}</select>
+        </div>
+      </div>
+      <div class="form-field">
+        <label for="vboost-notes" class="form-label">Catatan pribadi (opsional)</label>
+        <textarea id="vboost-notes" class="textarea vboost-notes" maxlength="2000">${escapeHtml(draft.notes || '')}</textarea>
+      </div>
+      ${warnings?.length ? `<div class="assistant-warning-list">${warnings.map((warning) => `<div class="vboost-warning">${ICONS.info}<span>${escapeHtml(warning)}</span></div>`).join('')}</div>` : ''}
+      <label class="check-card">
+        <input type="checkbox" id="vboost-confirm-save" />
+        <span class="check-card-label">Saya sudah memeriksa pratinjau ini. Simpan hanya sebagai catatan lokal; aplikasi tidak mengambil tugas dari VBoost.</span>
+      </label>
+      <div class="vboost-actions">
+        <button type="submit" class="btn btn-primary">
+          ${ICONS.check}<span>${editingId ? 'Simpan perubahan' : 'Simpan ke antrean'}</span>
+        </button>
+        <button type="button" class="btn btn-ghost" data-action="vboost-clear-draft">Bersihkan form</button>
+      </div>
+    </form>
+  `;
+}
+
+function renderVBoostDetail({ session, proofDraft, timer }) {
+  if (!session) {
+    return `
+      <section class="card">
+        <div class="empty-state">
+          <div class="empty-icon">${ICONS.tasks}</div>
+          <h3 class="empty-title">Belum ada sesi dipilih</h3>
+          <p class="empty-desc">Tambahkan tugas dari cabinet atau pilih Detail &amp; bukti pada kartu antrean.</p>
+        </div>
+      </section>
+    `;
+  }
+  const platform = VBOOST_PLATFORMS[session.platform];
+  const screenshot = proofDraft?.sessionId === session.id
+    ? proofDraft.screenshot
+    : session.proofScreenshot;
+  const proofNote = proofDraft?.sessionId === session.id
+    ? proofDraft.proofNote
+    : session.proofNote;
+  const timerRemaining = timer?.sessionId === session.id
+    ? timer.remaining
+    : session.durationSeconds;
+  return `
+    <section class="card vboost-detail" id="vboost-detail">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Detail &amp; Bukti Lokal</h2>
+          <p class="card-desc">${escapeHtml(platform.label)} · ${escapeHtml(VBOOST_ACTIONS[session.action])} · ${escapeHtml(formatUsd(session.rewardUsd))}</p>
+        </div>
+        ${vboostStatusBadge(session.status)}
+      </div>
+      <h3 class="task-title">${escapeHtml(session.title)}</h3>
+      <div class="vboost-warning">${ICONS.shield}<span>${escapeHtml(platform.warning)}</span></div>
+      ${renderVBoostChecklist(session)}
+
+      ${session.platform === 'surfing' ? `
+        <div class="vboost-timer" aria-live="polite">
+          <div>
+            <div class="kpi-label"><span>Timer surfing manual</span>${ICONS.clock}</div>
+            <div class="vboost-timer-value" id="vboost-timer-value">${escapeHtml(timerRemaining ?? '—')}</div>
+            <p class="form-hint">Timer hanya pengingat lokal. Ia tidak membuka situs, tidak mengklik, dan tidak menyelesaikan captcha.</p>
+          </div>
+          <div class="vboost-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-action="vboost-timer-start" data-session-id="${escapeHtml(session.id)}">Mulai timer</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-action="vboost-timer-pause">Jeda</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="vboost-timer-reset" data-session-id="${escapeHtml(session.id)}">Reset</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="form-field">
+        <label for="vboost-proof-note" class="form-label">Catatan bukti lokal</label>
+        <textarea id="vboost-proof-note" class="textarea vboost-notes" maxlength="2000" placeholder="Contoh: Sudah dikerjakan manual dengan akun tertaut yang benar; screenshot siap dikirim di cabinet.">${escapeHtml(proofNote || '')}</textarea>
+      </div>
+      <div class="form-field">
+        <span class="form-label">Screenshot bukti lokal</span>
+        <label class="file-drop" for="vboost-proof-file">
+          ${screenshot && isSafeImageDataUrl(screenshot.dataUrl)
+            ? `<img src="${escapeHtml(screenshot.dataUrl)}" alt="Pratinjau screenshot bukti VBoost" class="proof-preview-img" />`
+            : ICONS.image}
+          <span>${screenshot ? escapeHtml(screenshot.fileName) : 'Ketuk untuk memilih screenshot dari galeri'}</span>
+          <span class="form-hint">Dikompresi dan divalidasi lokal. Anda tetap mengunggah bukti sendiri ke cabinet bila diminta.</span>
+          <input type="file" id="vboost-proof-file" accept="image/jpeg,image/png,image/webp" hidden />
+        </label>
+      </div>
+      <div class="vboost-actions">
+        <button type="button" class="btn btn-soft btn-sm" data-action="vboost-save-proof" data-session-id="${escapeHtml(session.id)}">
+          ${ICONS.check}<span>Simpan bukti lokal</span>
+        </button>
+        <a class="btn btn-secondary btn-sm" href="${escapeHtml(platform.cabinetUrl)}" target="_blank" rel="noopener noreferrer">${ICONS.external}<span>Buka bagian cabinet</span></a>
+        <a class="btn btn-ghost btn-sm" href="${escapeHtml(VBOOST_HISTORY_URL)}" target="_blank" rel="noopener noreferrer">${ICONS.history}<span>History &amp; appeals</span></a>
+      </div>
+      <p class="form-hint">Status lokal hanya berubah setelah Anda mengonfirmasi langkah yang benar-benar sudah dilakukan di cabinet.</p>
+    </section>
+  `;
+}
+
+export function renderVBoostWorkView({
+  workState,
+  filters = { platform: 'all', status: 'all', search: '' },
+  pasteDraft = '',
+  draft,
+  draftWarnings = [],
+  editingId = null,
+  selectedId = null,
+  proofDraft = null,
+  timer = null
+}) {
+  const sessions = workState?.sessions || [];
+  const summary = summarizeVBoostWork(sessions, workState?.payoutTargetUsd);
+  const visibleSessions = filterVBoostWorkSessions(sessions, filters);
+  const selected = sessions.find((session) => session.id === selectedId)
+    || visibleSessions[0]
+    || sessions[0]
+    || null;
+  const safeDraft = draft || {
+    platform: 'instagram',
+    action: 'like',
+    title: '',
+    targetUrl: '',
+    linkedAccount: '',
+    instruction: '',
+    rewardUsd: 0,
+    slotsRemaining: null,
+    slotsTotal: null,
+    durationSeconds: null,
+    proofRequired: true,
+    proofType: 'screenshot',
+    notes: ''
+  };
+
+  return `
+    <div class="view-panel vboost-work-view">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Kerja VBoost</h1>
+          <p class="page-subtitle">Pendamping manual cabinet untuk antrean, checklist, bukti lokal, dan status reward.</p>
+        </div>
+        <div class="page-header-actions">
+          <a class="btn btn-primary" href="https://vboost.io/cabinet" target="_blank" rel="noopener noreferrer">
+            ${ICONS.external}<span>Buka cabinet VBoost</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="safety-strip assistant-mode-strip">
+        ${ICONS.shield}
+        <div>
+          <strong>Tidak terhubung langsung ke akun VBoost.</strong>
+          Aplikasi ini tidak mengambil tugas, tidak menekan Start/Visit, tidak melakukan aksi sosial, tidak menyelesaikan captcha, dan tidak mengirim bukti.
+          Anda mengerjakan dan submit sendiri di cabinet; aplikasi membantu mencatatnya dengan aman.
+        </div>
+      </div>
+
+      <section class="kpi-grid vboost-kpi-grid" aria-label="Ringkasan Mode Kerja VBoost">
+        <div class="kpi-card kpi-card-accent">
+          <div class="kpi-label"><span>Paid dari catatan lokal</span>${ICONS.award}</div>
+          <div class="kpi-value">${escapeHtml(formatUsd(summary.paidUsd))}</div>
+          <div class="kpi-meta">Bukan saldo Main yang terhubung langsung.</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>Potensi antre</span>${ICONS.tasks}</div>
+          <div class="kpi-value">${escapeHtml(formatUsd(summary.queuedUsd))}</div>
+          <div class="kpi-meta">${summary.counts.queued} antre · ${escapeHtml(formatUsd(summary.activeUsd))} sedang dikerjakan/bukti siap</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>Terkirim / review / appeal</span>${ICONS.clock}</div>
+          <div class="kpi-value">${escapeHtml(formatUsd(summary.submittedUsd))}</div>
+          <div class="kpi-meta">${summary.counts.submitted} terkirim · ${summary.counts.in_review} in review · ${summary.counts.appeal} appeal</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>Progres target payout pribadi</span>${ICONS.checkCircle}</div>
+          <div class="kpi-value">${escapeHtml(summary.payoutProgressPercent)}%</div>
+          <div class="kpi-meta">${escapeHtml(formatUsd(summary.paidUsd))} dari target ${escapeHtml(formatUsd(summary.payoutTargetUsd))}; kurang ${escapeHtml(formatUsd(summary.payoutRemainingUsd))}</div>
+          <div class="progress-track" aria-hidden="true"><div class="progress-fill" style="width:${escapeHtml(summary.payoutProgressPercent)}%; background:var(--primary);"></div></div>
+        </div>
+      </section>
+
+      <section class="card vboost-status-summary" aria-label="Jumlah sesi per status">
+        <div class="vboost-status-list">
+          ${Object.entries(VBOOST_STATUSES).map(([status, label]) => `
+            <span class="badge vboost-status vboost-status-${escapeHtml(status)}">${escapeHtml(label)}: ${escapeHtml(summary.counts[status])}</span>
+          `).join('')}
+        </div>
+        <form id="vboost-payout-form" class="vboost-payout-form">
+          <div class="form-field">
+            <label for="vboost-payout-target" class="form-label">Target payout pribadi (USD)</label>
+            <input id="vboost-payout-target" class="input num" type="number" min="0" step="0.000001" value="${escapeHtml(summary.payoutTargetUsd)}" />
+            <span class="form-hint">Dapat diubah. Ini target catatan lokal, bukan klaim minimum payout resmi.</span>
+          </div>
+          <button type="submit" class="btn btn-soft btn-sm">Simpan target</button>
+        </form>
+      </section>
+
+      <div class="grid-asymmetric vboost-layout">
+        <div class="vboost-main-column">
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Tambah Cepat dari Cabinet</h2>
+                <p class="card-desc">Salin teks kartu tugas dari cabinet, tempel di sini, lalu periksa pratinjau sebelum disimpan.</p>
+              </div>
+            </div>
+            <div class="form-field">
+              <label for="vboost-paste-input" class="form-label">Teks kartu tugas</label>
+              <textarea id="vboost-paste-input" class="textarea" maxlength="10000" placeholder="Contoh: Instagram Like @target $0.0057 6/50 Start">${escapeHtml(pasteDraft)}</textarea>
+            </div>
+            <div class="vboost-actions">
+              <button type="button" class="btn btn-primary" data-action="vboost-parse-paste">${ICONS.search}<span>Baca teks &amp; buat pratinjau</span></button>
+              <button type="button" class="btn btn-ghost" data-action="vboost-clear-paste">Bersihkan tempelan</button>
+            </div>
+            <div class="divider"></div>
+            <h3 class="card-title">${editingId ? 'Edit Sesi Kerja' : 'Pratinjau / Form Manual'}</h3>
+            <p class="card-desc">Parser hanya membantu mengisi form. Tidak ada yang disimpan sebelum Anda mencentang konfirmasi dan menekan simpan.</p>
+            ${renderVBoostDraftForm({ draft: safeDraft, editingId, warnings: draftWarnings })}
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Antrean Kerja</h2>
+                <p class="card-desc">Bukti siap dan In progress didahulukan; antrean berikutnya diurutkan reward terbesar lalu slot tersisa terkecil.</p>
+              </div>
+            </div>
+            <div class="filter-toolbar">
+              <div class="filter-controls-row">
+                <div class="search-box">
+                  ${ICONS.search}
+                  <input id="vboost-search-input" class="input" type="search" value="${escapeHtml(filters.search || '')}" placeholder="Cari judul, akun, instruksi..." aria-label="Cari sesi Kerja VBoost" />
+                </div>
+                <select id="vboost-platform-filter" class="select" aria-label="Filter platform VBoost">
+                  <option value="all" ${filters.platform === 'all' ? 'selected' : ''}>Semua platform</option>
+                  ${VBOOST_PLATFORM_LIST.map((item) => `<option value="${escapeHtml(item.id)}" ${filters.platform === item.id ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}
+                </select>
+                <select id="vboost-status-filter" class="select" aria-label="Filter status VBoost">
+                  <option value="all" ${filters.status === 'all' ? 'selected' : ''}>Semua status</option>
+                  ${Object.entries(VBOOST_STATUSES).map(([value, label]) => `<option value="${escapeHtml(value)}" ${filters.status === value ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            ${visibleSessions.length ? `
+              <div class="task-list">${visibleSessions.map((session) => renderVBoostSessionCard(session, selected?.id)).join('')}</div>
+            ` : `
+              <div class="empty-state">
+                <div class="empty-icon">${ICONS.checkCircle}</div>
+                <h3 class="empty-title">Tidak ada sesi pada filter ini</h3>
+                <p class="empty-desc">Buka cabinet, pilih tugas, salin detail kartunya, lalu tambahkan sebagai catatan lokal.</p>
+              </div>
+            `}
+          </section>
+        </div>
+
+        <div class="vboost-side-column">
+          ${renderVBoostDetail({ session: selected, proofDraft, timer })}
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Backup Mode Kerja</h2>
+                <p class="card-desc">Terpisah dari backup lama agar data Tahap 1/2A/2B tetap kompatibel.</p>
+              </div>
+            </div>
+            <div class="vboost-actions">
+              <button type="button" class="btn btn-soft btn-sm" data-action="vboost-export">${ICONS.download}<span>Ekspor JSON</span></button>
+              <label class="btn btn-secondary btn-sm">
+                ${ICONS.upload}<span>Impor JSON</span>
+                <input type="file" id="vboost-import-input" accept="application/json,.json" hidden />
+              </label>
+            </div>
+            <p class="form-hint">Impor mengganti seluruh data Mode Kerja VBoost setelah validasi ketat. Ekspor dulu bila ingin menyimpan salinan saat ini.</p>
+          </section>
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Alur Aman</h2>
+                <p class="card-desc">Gunakan aplikasi ini berdampingan dengan cabinet.</p>
+              </div>
+            </div>
+            <ol class="vboost-flow-list">
+              <li>Pilih tugas dan tekan Start/Visit sendiri di cabinet.</li>
+              <li>Salin detail kartu ke form ini dan simpan sebagai antrean.</li>
+              <li>Kerjakan manual di aplikasi/situs resmi.</li>
+              <li>Siapkan screenshot/catatan, lalu submit sendiri di cabinet.</li>
+              <li>Tandai Submitted, In review, Paid, Rejected, atau Appeal sesuai cabinet.</li>
+            </ol>
+          </section>
+        </div>
+      </div>
     </div>
   `;
 }

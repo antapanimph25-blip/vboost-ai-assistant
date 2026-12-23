@@ -32,6 +32,21 @@ Dokumentasi lengkap: [Tahap 2B — AI Task Manager Lokal](docs/TAHAP_2B_AI_TASK_
 
 ---
 
+## Tahap 2C — Mode Kerja VBoost
+
+- **Pendamping Manual Cabinet:** Menu **Kerja VBoost** membantu mencatat tugas Instagram, TikTok, Telegram, YouTube, Surfing, dan Other tasks dari cabinet.
+- **Tambah Cepat:** Tempel teks kartu tugas untuk membuat pratinjau platform, aksi, target, reward USD desimal, slot, durasi, dan kebutuhan bukti. Pratinjau selalu dapat diedit dan memerlukan konfirmasi sebelum disimpan.
+- **Antrean & Checklist:** Bukti siap/In progress didahulukan; antrean berikutnya diurutkan berdasarkan reward dan slot. Checklist memandu Start/Visit, pengerjaan manual, bukti, submit, dan pemantauan hasil.
+- **Status Cabinet:** Catat In progress, bukti siap, bukti terkirim, In review, Paid, Rejected, dan appeal berdasarkan status yang benar-benar tampil di cabinet.
+- **Bukti Lokal & Timer Surfing:** Simpan catatan/screenshot tervalidasi dan gunakan timer lokal sebagai pengingat durasi surfing.
+- **Ringkasan USD:** Potensi antre, reward aktif, terkirim/review/appeal, total Paid lokal, dan progres target payout pribadi yang dapat diubah.
+- **Backup Terpisah:** Data Mode Kerja disimpan pada key lokal terpisah dan memiliki ekspor/impor JSON sendiri agar backup lama tetap kompatibel.
+- **Bukan Integrasi Langsung:** Aplikasi tidak mengambil tugas, menekan Start/Visit, melakukan aksi sosial, menyelesaikan captcha, membaca saldo, atau mengirim bukti ke VBoost. Semua langkah tersebut dilakukan pengguna sendiri di cabinet/aplikasi resmi.
+
+Dokumentasi lengkap: [Tahap 2C — Mode Kerja VBoost](docs/TAHAP_2C_MODE_KERJA_VBOOST.md).
+
+---
+
 ## Komitmen Keamanan
 
 - **Tidak** melakukan Like atau Follow massal secara otomatis.
@@ -48,6 +63,7 @@ Dokumentasi lengkap: [Tahap 2B — AI Task Manager Lokal](docs/TAHAP_2B_AI_TASK_
 - [Struktur Database](docs/STRUKTUR_DATABASE.md) & [`database/schema.sql`](database/schema.sql)
 - [Desain Dashboard](docs/DESAIN_DASHBOARD.md)
 - [Tahap 2B — AI Task Manager Lokal](docs/TAHAP_2B_AI_TASK_MANAGER.md)
+- [Tahap 2C — Mode Kerja VBoost](docs/TAHAP_2C_MODE_KERJA_VBOOST.md)
 
 ---
 
@@ -83,10 +99,11 @@ vboost-ai-assistant/
 │   ├── linkParser.js   # Pembaca & pengelompok tautan otomatis
 │   ├── dataValidation.js # Validasi ketat data lokal & backup
 │   ├── taskManager.js  # Task Manager lokal berbasis aturan
+│   ├── vboostWork.js   # Mode Kerja VBoost manual + backup terpisah
 │   ├── storage.js      # Penyimpanan lokal + validasi bukti wajib
 │   ├── ui.js           # Komponen tampilan & grafik SVG
 │   └── app.js          # Logika interaksi & modal konfirmasi
-├── tests/              # Pengujian keamanan & Task Manager
+├── tests/              # Pengujian keamanan, Task Manager & Mode Kerja
 ├── database/
 │   └── schema.sql      # Skema SQL siap migrasi ke Supabase/PostgreSQL
 └── docs/               # Rencana, struktur database & desain dashboard

@@ -284,7 +284,7 @@ a:hover {
   -webkit-backdrop-filter: blur(14px);
   border-top: 1px solid var(--border-subtle);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   align-items: center;
 }
 
@@ -2079,5 +2079,203 @@ a:hover {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Mode Kerja VBoost Tahap 2C */
+.vboost-work-view .safety-strip {
+  margin-bottom: 16px;
+}
+
+.vboost-status-summary {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.vboost-status-list,
+.vboost-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.vboost-payout-form {
+  display: grid;
+  gap: 10px;
+}
+
+@media (min-width: 640px) {
+  .vboost-payout-form {
+    grid-template-columns: minmax(220px, 360px) auto;
+    align-items: end;
+  }
+}
+
+.vboost-status-queued { background: #FEF3C7; color: #92400E; }
+.vboost-status-in_progress { background: #DBEAFE; color: #1D4ED8; }
+.vboost-status-proof_ready { background: #E0E7FF; color: #3730A3; }
+.vboost-status-submitted { background: #F3E8FF; color: #6B21A8; }
+.vboost-status-in_review { background: #FFEDD5; color: #9A3412; }
+.vboost-status-paid { background: #D1FAE5; color: #065F46; }
+.vboost-status-rejected { background: #FEE2E2; color: #991B1B; }
+.vboost-status-appeal { background: #FFE4E6; color: #9F1239; }
+.vboost-status .badge-dot { background: currentColor; }
+
+.vboost-layout {
+  align-items: start;
+}
+
+.vboost-main-column,
+.vboost-side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.vboost-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.vboost-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (min-width: 760px) {
+  .vboost-form-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.vboost-notes {
+  min-height: 84px;
+}
+
+.vboost-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #78350F;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.vboost-warning svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.vboost-instruction {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vboost-session-card.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(14, 90, 109, 0.12);
+}
+
+.vboost-checklist {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vboost-checklist li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.vboost-checklist li.is-current {
+  color: var(--ink-primary);
+  font-weight: 700;
+}
+
+.vboost-checklist li.is-done {
+  color: #065F46;
+}
+
+.vboost-check-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.vboost-check-mark svg {
+  width: 15px;
+  height: 15px;
+}
+
+.vboost-actions .btn {
+  white-space: normal;
+  text-align: center;
+}
+
+.vboost-card-tools {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.vboost-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vboost-timer {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.vboost-timer-value {
+  font-size: 42px;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: var(--primary-soft-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.vboost-flow-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 520px) {
+  .vboost-actions .btn {
+    flex: 1 1 140px;
+  }
+
+  .vboost-kpi-grid .kpi-value {
+    font-size: 21px;
+    overflow-wrap: anywhere;
   }
 }

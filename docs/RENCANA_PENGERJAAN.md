@@ -54,6 +54,15 @@ Membangun asisten pengelolaan tugas VBoost berbasis web dashboard yang:
 - Belum menghubungkan model AI/API eksternal dan tidak melakukan Like/Follow otomatis.
 - Dokumentasi: `docs/TAHAP_2B_AI_TASK_MANAGER.md`.
 
+### Tahap 2C — Mode Kerja VBoost
+- Pendamping manual untuk cabinet VBoost: Instagram, TikTok, Telegram, YouTube, Surfing, dan Other tasks.
+- Parser tempel teks kartu tugas menjadi pratinjau yang dapat diedit dan memerlukan konfirmasi sebelum disimpan.
+- Antrean berdasarkan status, reward USD desimal, dan slot tersisa; checklist Start/Visit, pengerjaan manual, bukti, submit, dan pemantauan hasil.
+- Status lokal Antre, In progress, Bukti siap, Bukti terkirim, In review, Paid, Rejected, dan Appeal dengan transisi berkonfirmasi.
+- Catatan/screenshot bukti lokal tervalidasi, timer surfing manual, ringkasan USD, target payout pribadi, serta ekspor/impor JSON terpisah.
+- Tidak terhubung langsung ke akun VBoost: tidak mengambil tugas, menekan Start/Visit, melakukan aksi sosial, menyelesaikan captcha, membaca saldo, atau mengirim bukti.
+- Dokumentasi: `docs/TAHAP_2C_MODE_KERJA_VBOOST.md`.
+
 ### Tahap 3 — Peningkatan Lanjutan (Opsional Masa Depan)
 - Migrasi penyimpanan dari `localStorage` ke cloud database (**Supabase PostgreSQL** atau **SQLite/PocketBase**) menggunakan skema `database/schema.sql`.
 - Autentikasi akun **khusus untuk aplikasi VBoost Dashboard** (terpisah dari akun media sosial, tanpa meminta password sosmed).
@@ -77,6 +86,8 @@ vboost-ai-assistant/
 ├── js/
 │   ├── config.js               # Konfigurasi platform, status, aturan & tautan resmi
 │   ├── linkParser.js           # Mesin pembaca, pembersih & pengelompok tautan tugas
+│   ├── taskManager.js          # Task Manager lokal berbasis aturan
+│   ├── vboostWork.js           # Mode Kerja VBoost manual + penyimpanan terpisah
 │   ├── storage.js              # Penyimpanan lokal mengikuti skema database + validasi bukti
 │   ├── ui.js                   # Render komponen dashboard, grafik SVG, modal & notifikasi
 │   └── app.js                  # Pengendali utama interaksi pengguna & navigasi tab
