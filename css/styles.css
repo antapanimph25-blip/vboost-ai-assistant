@@ -1998,6 +1998,83 @@ a:hover {
   }
 }
 
+
+/* AI Task Manager lokal Tahap 2B */
+.assistant-mode-strip {
+  margin-top: 16px;
+}
+
+.assistant-dashboard-card .btn {
+  margin-top: 12px;
+}
+
+.assistant-example-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.assistant-example-list .pill-btn {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+}
+
+.assistant-understood-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assistant-warning-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.assistant-proposal {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.assistant-proposal-list {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.assistant-proposal-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  overflow-wrap: anywhere;
+}
+
+.assistant-group-row {
+  cursor: default;
+}
+
+.assistant-queue-item {
+  display: grid;
+  gap: 8px;
+}
+
+.assistant-queue-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

@@ -20,6 +20,18 @@ Web dashboard asisten pengelolaan tugas **Like** dan **Follow** untuk **YouTube*
 
 ---
 
+## Tahap 2B — AI Task Manager Lokal
+
+- **Instruksi Bahasa Indonesia:** Minta antrean, ringkasan, pengelompokan platform/Like/Follow, atau strategi urutan pengerjaan.
+- **Antrean & Rekomendasi:** Tugas In Progress didahulukan, lalu diurutkan secara seimbang, berdasarkan reward dalam satuan yang sama, usia tugas, platform, atau jenis tindakan.
+- **Reward Berdasarkan Data:** Estimasi hanya dihitung dari tugas tersimpan dan dipisahkan menurut Poin, Rp, dan Coin.
+- **Konfirmasi Perubahan:** Usulan tugas baru dari instruksi hanya disimpan sebagai Pending setelah ditinjau dan dikonfirmasi pengguna.
+- **Bukan Integrasi AI Eksternal:** Mode saat ini adalah mesin lokal berbasis aturan di browser. Belum ada model AI/API yang terhubung, tidak ada data yang dikirim keluar, dan Like/Follow tetap manual.
+
+Dokumentasi lengkap: [Tahap 2B — AI Task Manager Lokal](docs/TAHAP_2B_AI_TASK_MANAGER.md).
+
+---
+
 ## Komitmen Keamanan
 
 - **Tidak** melakukan Like atau Follow massal secara otomatis.
@@ -35,6 +47,7 @@ Web dashboard asisten pengelolaan tugas **Like** dan **Follow** untuk **YouTube*
 - [Rencana Pengerjaan](docs/RENCANA_PENGERJAAN.md)
 - [Struktur Database](docs/STRUKTUR_DATABASE.md) & [`database/schema.sql`](database/schema.sql)
 - [Desain Dashboard](docs/DESAIN_DASHBOARD.md)
+- [Tahap 2B — AI Task Manager Lokal](docs/TAHAP_2B_AI_TASK_MANAGER.md)
 
 ---
 
@@ -68,10 +81,24 @@ vboost-ai-assistant/
 ├── js/
 │   ├── config.js       # Konfigurasi platform, ikon & data contoh
 │   ├── linkParser.js   # Pembaca & pengelompok tautan otomatis
+│   ├── dataValidation.js # Validasi ketat data lokal & backup
+│   ├── taskManager.js  # Task Manager lokal berbasis aturan
 │   ├── storage.js      # Penyimpanan lokal + validasi bukti wajib
 │   ├── ui.js           # Komponen tampilan & grafik SVG
 │   └── app.js          # Logika interaksi & modal konfirmasi
+├── tests/              # Pengujian keamanan & Task Manager
 ├── database/
 │   └── schema.sql      # Skema SQL siap migrasi ke Supabase/PostgreSQL
 └── docs/               # Rencana, struktur database & desain dashboard
+```
+
+
+---
+
+## Pengujian
+
+Jalankan seluruh pengujian regresi dengan Node.js:
+
+```bash
+node --test tests/*.test.mjs
 ```

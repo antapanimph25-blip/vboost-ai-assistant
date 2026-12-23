@@ -14,6 +14,10 @@ import {
 } from './config.js';
 
 import { parseBulkTaskText } from './linkParser.js';
+import {
+  TASK_MANAGER_EXAMPLES,
+  analyzeIndonesianInstruction
+} from './taskManager.js';
 
 import {
   initStorage,
@@ -41,13 +45,14 @@ import {
 import {
   renderDashboardView,
   renderTasksView,
+  renderAssistantView,
   renderAddView,
   renderHistoryView,
   renderStatsView,
   renderSettingsView
 } from './ui.js';
 
-const VALID_VIEWS = ['dashboard', 'tasks', 'add', 'history', 'stats', 'settings'];
+const VALID_VIEWS = ['dashboard', 'tasks', 'assistant', 'add', 'history', 'stats', 'settings'];
 
 const appState = {
   view: 'dashboard',
@@ -61,6 +66,8 @@ const appState = {
   historyFilter: 'all',
   parserDraft: '',
   parsedResults: [],
+  assistantDraft: '',
+  assistantAnalyzed: false,
   verifyProofState: {
     type: 'note',
     fileName: '',
@@ -123,6 +130,7 @@ function updateNavActiveState() {
   const viewTitles = {
     dashboard: 'Dashboard',
     tasks: 'Daftar Tugas',
+    assistant: 'AI Task Manager',
     add: 'Tambah Tautan',
     history: 'Riwayat',
     stats: 'Statistik',
@@ -150,6 +158,24 @@ function renderApp() {
         hasSample: sample
       });
       break;
+    case 'assistant': {
+      const assistantAnalysis = appState.assistantAnalyzed
+        ? analyzeIndonesianInstruction(appState.assistantDraft, {
+            tasks: state.tasks,
+            rewardEntries: state.rewardEntries,
+            settings
+          })
+        : null;
+      html = renderAssistantView({
+        tasks: state.tasks,
+        rewardEntries: state.rewardEntries,
+        settings,
+        hasSample: sample,
+        assistantDraft: appState.assistantDraft,
+        assistantAnalysis
+      });
+      break;
+    }
     case 'add':
       html = renderAddView({
         parserDraft: appState.parserDraft,
@@ -174,6 +200,7 @@ function renderApp() {
     default:
       html = renderDashboardView({
         tasks: state.tasks,
+        rewardEntries: state.rewardEntries,
         stats,
         settings,
         hasSample: sample
@@ -433,6 +460,57 @@ function showEditModal(taskId) {
     <div class="modal-footer">
       <button type="button" class="btn btn-secondary" data-action="close-modal">Batal</button>
       <button type="button" class="btn btn-primary" data-action="submit-edit-task" data-task-id="${escapeHtml(task.id)}">Simpan Perubahan</button>
+    </div>
+  `);
+}
+
+
+function currentAssistantAnalysis() {
+  const state = getState();
+  return analyzeIndonesianInstruction(appState.assistantDraft, {
+    tasks: state.tasks,
+    rewardEntries: state.rewardEntries,
+    settings: getSettings()
+  });
+}
+
+function showAssistantAddConfirmation() {
+  const analysis = currentAssistantAnalysis();
+  const items = analysis.proposedAction?.items || [];
+  if (items.length === 0) {
+    showToast('Tidak ada tugas baru yang siap disimpan.', 'warn');
+    return;
+  }
+  const unit = getSettings().rewardUnit;
+  openModal(`
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title">Konfirmasi Penambahan Tugas</h2>
+        <p class="modal-subtitle">Perubahan penting ini belum dijalankan.</p>
+      </div>
+      <button type="button" class="icon-btn" data-action="close-modal" aria-label="Tutup">${ICONS.close}</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-info-box">
+        <strong>${items.length} tugas</strong> akan disimpan sebagai <strong>Pending</strong>.<br />
+        ${items.map((item) => `${escapeHtml(PLATFORMS[item.platformId].name)} · ${escapeHtml(item.actionType === 'follow' ? 'Follow' : 'Like')} · ${escapeHtml(formatReward(item.estimatedReward, item.rewardUnit || unit))}`).join('<br />')}
+      </div>
+      <div class="safety-strip">
+        ${ICONS.shield}
+        <div>Task Manager tidak melakukan Like/Follow. Anda tetap membuka tautan resmi, bertindak manual, dan mengisi bukti valid.</div>
+      </div>
+      <label class="check-card">
+        <input type="checkbox" id="confirm-assistant-add-checkbox" />
+        <span class="check-card-label">Saya sudah meninjau usulan ini dan setuju menyimpannya sebagai tugas Pending.</span>
+      </label>
+      <div id="modal-error-slot"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-action="close-modal">Batal</button>
+      <button type="button" class="btn btn-success" data-action="confirm-assistant-add">
+        ${ICONS.check}
+        <span>Simpan Tugas Pending</span>
+      </button>
     </div>
   `);
 }
@@ -763,6 +841,69 @@ function handleGlobalClick(e) {
       break;
     }
 
+
+    case 'assistant-example': {
+      const idx = Number(actionBtn.getAttribute('data-index'));
+      if (TASK_MANAGER_EXAMPLES[idx]) {
+        appState.assistantDraft = TASK_MANAGER_EXAMPLES[idx];
+        appState.assistantAnalyzed = true;
+        renderApp();
+      }
+      break;
+    }
+
+    case 'analyze-assistant': {
+      appState.assistantDraft = document.getElementById('assistant-instruction')?.value || '';
+      appState.assistantAnalyzed = true;
+      renderApp();
+      const analysis = currentAssistantAnalysis();
+      if (!analysis.instruction) {
+        showToast('Tulis instruksi atau pilih contoh terlebih dahulu.', 'warn');
+      } else if (analysis.requiresConfirmation) {
+        showToast('Usulan tugas siap ditinjau. Belum ada data yang diubah.', 'info');
+      } else {
+        showToast('Antrean dan rekomendasi berhasil disusun secara lokal.', 'success');
+      }
+      break;
+    }
+
+    case 'clear-assistant':
+      appState.assistantDraft = '';
+      appState.assistantAnalyzed = false;
+      renderApp();
+      break;
+
+    case 'open-assistant-add-confirmation':
+      showAssistantAddConfirmation();
+      break;
+
+    case 'confirm-assistant-add': {
+      const checked = document.getElementById('confirm-assistant-add-checkbox')?.checked;
+      if (!checked) {
+        showModalError('Harap centang konfirmasi peninjauan terlebih dahulu.');
+        return;
+      }
+      const analysis = currentAssistantAnalysis();
+      const items = analysis.proposedAction?.items || [];
+      if (items.length === 0) {
+        showModalError('Usulan tugas sudah tidak tersedia atau seluruhnya duplikat.');
+        return;
+      }
+      const res = addTasks(items);
+      if (!res.ok) {
+        showModalError(res.error);
+        return;
+      }
+      appState.assistantDraft = '';
+      appState.assistantAnalyzed = false;
+      closeModal();
+      appState.filters.platform = 'all';
+      appState.filters.status = 'all';
+      setView('tasks');
+      showToast(`${res.added.length} tugas disimpan sebagai Pending. Kerjakan Like/Follow secara manual.`, 'success');
+      break;
+    }
+
     case 'export-backup': {
       const json = exportBackupJson();
       const blob = new Blob([json], { type: 'application/json' });
@@ -851,6 +992,11 @@ function handleGlobalInput(e) {
 
   if (target.id === 'bulk-url-input') {
     appState.parserDraft = target.value;
+    return;
+  }
+
+  if (target.id === 'assistant-instruction') {
+    appState.assistantDraft = target.value;
     return;
   }
 

@@ -17,6 +17,11 @@ import {
   formatRelativeTime,
   isSafeImageDataUrl
 } from './config.js';
+import {
+  TASK_MANAGER_ENGINE_INFO,
+  TASK_MANAGER_EXAMPLES,
+  buildTaskManagerPlan
+} from './taskManager.js';
 
 function formatRewardBreakdown(totals, preferredUnit) {
   const safeTotals = totals && typeof totals === 'object' ? totals : {};
@@ -268,12 +273,17 @@ function render7DayTrendChart(days, unit) {
 /**
  * 1. DASHBOARD UTAMA
  */
-export function renderDashboardView({ tasks, stats, settings, hasSample }) {
+export function renderDashboardView({ tasks, rewardEntries = null, stats, settings, hasSample }) {
   const unit = settings.rewardUnit;
-  const activeTasks = tasks
-    .filter((t) => t.status !== 'completed')
-    .sort((a, b) => (a.status === 'in_progress' ? -1 : 1) - (b.status === 'in_progress' ? -1 : 1))
-    .slice(0, 4);
+  const assistantPlan = buildTaskManagerPlan({
+    tasks,
+    rewardEntries,
+    settings,
+    filters: { statuses: ['pending', 'in_progress'] },
+    strategy: 'balanced',
+    limit: 4
+  });
+  const activeTasks = assistantPlan.queue.map((item) => item.task);
 
   return `
     <div class="view-panel">
@@ -285,6 +295,10 @@ export function renderDashboardView({ tasks, stats, settings, hasSample }) {
           <p class="page-subtitle">Ringkasan tugas Like &amp; Follow manual lintas 4 platform resmi.</p>
         </div>
         <div class="page-header-actions">
+          <button type="button" class="btn btn-secondary" data-nav="assistant">
+            ${ICONS.tasks}
+            <span>AI Task Manager</span>
+          </button>
           <button type="button" class="btn btn-primary" data-nav="add">
             ${ICONS.plus}
             <span>Tambah Tautan Tugas</span>
@@ -323,7 +337,7 @@ export function renderDashboardView({ tasks, stats, settings, hasSample }) {
           <div class="card-header">
             <div>
               <h2 class="card-title">Tugas Prioritas Berikutnya</h2>
-              <p class="card-desc">Kerjakan satu per satu secara manual dengan konfirmasi aman.</p>
+              <p class="card-desc">Antrean lokal berbasis aturan. Kerjakan satu per satu secara manual dengan konfirmasi aman.</p>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" data-nav="tasks">Lihat semua</button>
           </div>
@@ -380,6 +394,23 @@ export function renderDashboardView({ tasks, stats, settings, hasSample }) {
               </div>
             </div>
             ${renderStatusDonut(stats)}
+          </section>
+
+          <section class="card assistant-dashboard-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">AI Task Manager Lokal</h2>
+                <p class="card-desc">Susun antrean dan rekomendasi dari instruksi bahasa Indonesia.</p>
+              </div>
+            </div>
+            <p class="card-desc">
+              Mode saat ini berbasis aturan di perangkat ini, bukan model AI/API eksternal.
+              ${assistantPlan.recommendations[0] ? escapeHtml(assistantPlan.recommendations[0]) : ''}
+            </p>
+            <button type="button" class="btn btn-soft btn-sm" data-nav="assistant">
+              ${ICONS.tasks}
+              <span>Buka Task Manager</span>
+            </button>
           </section>
 
           <div class="safety-strip">
@@ -623,6 +654,276 @@ export function renderAddView({ parserDraft, parsedResults, settings }) {
           </div>
         </section>
       ` : ''}
+    </div>
+  `;
+}
+
+/**
+ * 2B. AI TASK MANAGER LOKAL BERBASIS ATURAN
+ */
+export function renderAssistantView({
+  tasks,
+  rewardEntries = null,
+  settings,
+  hasSample,
+  assistantDraft = '',
+  assistantAnalysis = null
+}) {
+  const unit = settings.rewardUnit;
+  const analysis = assistantAnalysis || {
+    instruction: '',
+    intent: 'queue',
+    understood: ['Strategi: Seimbang: selesaikan yang sedang berjalan, kelompokkan platform, lalu tugas terlama'],
+    warnings: [],
+    requiresConfirmation: false,
+    proposedAction: null,
+    plan: buildTaskManagerPlan({
+      tasks,
+      rewardEntries,
+      settings,
+      filters: { statuses: ['pending', 'in_progress'] },
+      strategy: 'balanced'
+    })
+  };
+  const { plan } = analysis;
+  const proposedItems = analysis.proposedAction?.items || [];
+  const parsedResults = analysis.proposedAction?.parsedResults || [];
+  const duplicateCount = parsedResults.filter((item) => item.valid && item.isDuplicate).length;
+  const invalidCount = parsedResults.filter((item) => !item.valid).length;
+
+  return `
+    <div class="view-panel">
+      ${renderSampleBanner(hasSample)}
+
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">AI Task Manager</h1>
+          <p class="page-subtitle">Kelompokkan tugas, susun antrean, dan dapatkan rekomendasi urutan pengerjaan manual.</p>
+        </div>
+        <div class="page-header-actions">
+          <button type="button" class="btn btn-primary" data-nav="add">
+            ${ICONS.plus}
+            <span>Tambah Tautan</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="safety-strip assistant-mode-strip">
+        ${ICONS.shield}
+        <div>
+          <strong>${escapeHtml(TASK_MANAGER_ENGINE_INFO.label)}:</strong>
+          Belum ada model AI atau API AI yang terhubung. Instruksi diproses lokal dengan aturan bahasa Indonesia,
+          tanpa mengirim data ke layanan eksternal dan tanpa melakukan Like/Follow otomatis.
+        </div>
+      </div>
+
+      <section class="card section-gap">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Instruksi Bahasa Indonesia</h2>
+            <p class="card-desc">Sebut platform, status, Like/Follow, strategi urutan, atau tempel tautan tugas baru.</p>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="assistant-instruction" class="form-label">Apa yang ingin Anda susun?</label>
+          <textarea
+            id="assistant-instruction"
+            class="textarea"
+            maxlength="5000"
+            placeholder="Contoh: Buat antrean tugas YouTube dan Instagram yang belum selesai, dahulukan reward terbesar."
+          >${escapeHtml(assistantDraft)}</textarea>
+          <span class="form-hint">Perubahan penting, seperti menyimpan tugas baru, selalu meminta konfirmasi Anda terlebih dahulu.</span>
+        </div>
+        <div class="assistant-example-list" aria-label="Contoh instruksi">
+          ${TASK_MANAGER_EXAMPLES.map((example, index) => `
+            <button type="button" class="pill-btn" data-action="assistant-example" data-index="${index}">
+              ${escapeHtml(example)}
+            </button>
+          `).join('')}
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:14px;">
+          <button type="button" class="btn btn-primary" data-action="analyze-assistant">
+            ${ICONS.tasks}
+            <span>Analisis &amp; Susun Antrean</span>
+          </button>
+          ${assistantDraft ? `<button type="button" class="btn btn-ghost" data-action="clear-assistant">Bersihkan Instruksi</button>` : ''}
+        </div>
+      </section>
+
+      ${analysis.instruction ? `
+        <section class="card section-gap">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Hasil Pemahaman Instruksi</h2>
+              <p class="card-desc">${escapeHtml(analysis.instruction)}</p>
+            </div>
+          </div>
+          <div class="assistant-understood-list">
+            ${analysis.understood.map((item) => `<span class="badge badge-neutral">${escapeHtml(item)}</span>`).join('')}
+          </div>
+          ${analysis.warnings.length > 0 ? `
+            <div class="assistant-warning-list">
+              ${analysis.warnings.map((warning) => `<div class="form-error" role="alert">${escapeHtml(warning)}</div>`).join('')}
+            </div>
+          ` : ''}
+          ${analysis.proposedAction ? `
+            <div class="assistant-proposal">
+              <h3 class="card-title">Usulan Tugas Baru (${proposedItems.length})</h3>
+              <p class="card-desc">
+                ${duplicateCount} duplikat dan ${invalidCount} tautan tidak valid tidak akan disimpan.
+                Tugas baru hanya menjadi Pending setelah Anda meninjau dan mengonfirmasi.
+              </p>
+              ${proposedItems.length > 0 ? `
+                <div class="assistant-proposal-list">
+                  ${proposedItems.map((item) => `
+                    <div class="assistant-proposal-item">
+                      ${platformBadge(item.platformId)}
+                      <div>
+                        <strong>${escapeHtml(item.title)}</strong>
+                        <div class="card-desc mono">${escapeHtml(item.normalizedUrl)}</div>
+                        <div class="card-desc">
+                          ${escapeHtml(item.actionType === 'follow' ? 'Follow' : 'Like')} manual ·
+                          Estimasi ${escapeHtml(formatReward(item.estimatedReward, item.rewardUnit || unit))}
+                        </div>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+                <button type="button" class="btn btn-success" data-action="open-assistant-add-confirmation">
+                  ${ICONS.checkCircle}
+                  <span>Tinjau &amp; Konfirmasi Penambahan</span>
+                </button>
+              ` : `<p class="card-desc">Tidak ada tugas baru yang siap disimpan dari instruksi ini.</p>`}
+            </div>
+          ` : ''}
+        </section>
+      ` : ''}
+
+      <section class="kpi-grid section-gap" aria-label="Ringkasan Task Manager">
+        <div class="kpi-card">
+          <div class="kpi-label"><span>Pending</span>${ICONS.clock}</div>
+          <div class="kpi-value">${plan.summary.pending}</div>
+          <div class="kpi-meta">Menunggu dikerjakan manual</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>In Progress</span>${ICONS.refresh}</div>
+          <div class="kpi-value">${plan.summary.inProgress}</div>
+          <div class="kpi-meta">Selesaikan dan verifikasi lebih dulu</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>Completed</span>${ICONS.checkCircle}</div>
+          <div class="kpi-value">${plan.summary.completed}</div>
+          <div class="kpi-meta">${plan.summary.completionRate}% dari tugas yang ditampilkan</div>
+        </div>
+        <div class="kpi-card kpi-card-accent">
+          <div class="kpi-label"><span>Estimasi Reward Aktif</span>${ICONS.award}</div>
+          <div class="kpi-value">${escapeHtml(formatRewardBreakdown(plan.summary.estimatedActiveByUnit, unit))}</div>
+          <div class="kpi-meta">Dari estimasi tugas tersimpan, bukan reward fiktif atau janji pembayaran</div>
+        </div>
+      </section>
+
+      <div class="grid-2 section-gap">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Kelompok Platform</h2>
+              <p class="card-desc">Jumlah tugas sesuai filter instruksi.</p>
+            </div>
+          </div>
+          <div class="platform-summary-list">
+            ${plan.groups.byPlatform.map((group) => `
+              <div class="platform-summary-row assistant-group-row">
+                <div class="platform-row-top">
+                  <div class="platform-row-id">
+                    ${platformBadge(group.platformId)}
+                    <div>
+                      <div class="platform-row-name">${escapeHtml(group.name)}</div>
+                      <div class="platform-row-meta">
+                        ${group.pending} Pending · ${group.inProgress} In Progress · ${group.completed} Completed
+                      </div>
+                      <div class="platform-row-meta">${group.like} Like · ${group.follow} Follow</div>
+                    </div>
+                  </div>
+                  <span class="platform-row-reward">${escapeHtml(formatRewardBreakdown(group.estimatedActiveByUnit, unit))}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Kelompok Like &amp; Follow</h2>
+              <p class="card-desc">Estimasi aktif dipisahkan menurut satuan reward.</p>
+            </div>
+          </div>
+          <div class="platform-summary-list">
+            ${plan.groups.byAction.map((group) => `
+              <div class="platform-summary-row assistant-group-row">
+                <div class="platform-row-top">
+                  <div>
+                    <div class="platform-row-name">${escapeHtml(group.label)}</div>
+                    <div class="platform-row-meta">
+                      ${group.pending} Pending · ${group.inProgress} In Progress · ${group.completed} Completed
+                    </div>
+                  </div>
+                  <span class="platform-row-reward">${escapeHtml(formatRewardBreakdown(group.estimatedActiveByUnit, unit))}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="divider"></div>
+          <p class="card-desc">
+            Reward yang sudah tercatat dari buku besar:
+            <strong>${escapeHtml(formatRewardBreakdown(plan.summary.earnedByUnit, unit))}</strong>.
+            Estimasi aktif dan reward tercatat tidak dicampur.
+          </p>
+        </section>
+      </div>
+
+      <section class="card section-gap">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Rekomendasi Urutan Pengerjaan</h2>
+            <p class="card-desc">${escapeHtml(plan.strategyLabel)}</p>
+          </div>
+        </div>
+        <div class="policy-list">
+          ${plan.recommendations.map((recommendation) => `
+            <div class="policy-item">${ICONS.check}<span>${escapeHtml(recommendation)}</span></div>
+          `).join('')}
+        </div>
+      </section>
+
+      <section class="card section-gap">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Antrean Tugas (${plan.queue.length})</h2>
+            <p class="card-desc">Buka tautan resmi dan lakukan Like/Follow manual satu per satu. Task Manager tidak mengklik apa pun untuk Anda.</p>
+          </div>
+        </div>
+        ${plan.queue.length > 0 ? `
+          <div class="task-list">
+            ${plan.queue.map((item) => `
+              <div class="assistant-queue-item">
+                <div class="assistant-queue-meta">
+                  <span class="badge badge-action-${escapeHtml(item.task.actionType)}">Antrean #${item.rank}</span>
+                  <span>${escapeHtml(item.reasons.join(' · '))}</span>
+                </div>
+                ${renderTaskCard(item.task, unit)}
+              </div>
+            `).join('')}
+          </div>
+        ` : `
+          <div class="empty-state">
+            <div class="empty-icon">${ICONS.checkCircle}</div>
+            <h3 class="empty-title">Antrean kosong</h3>
+            <p class="empty-desc">Tidak ada tugas yang cocok dengan instruksi atau filter saat ini.</p>
+            <button type="button" class="btn btn-primary btn-sm" data-nav="add">${ICONS.plus}<span>Tambah Tautan</span></button>
+          </div>
+        `}
+      </section>
     </div>
   `;
 }

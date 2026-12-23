@@ -44,6 +44,16 @@ Membangun asisten pengelolaan tugas VBoost berbasis web dashboard yang:
 - **Responsif Android & PWA-ready:** Navigasi bawah ramah jempol (thumb-friendly), manifest web app agar bisa ditambahkan ke layar utama Android.
 - **Backup & Pulihkan JSON:** Karena MVP menyimpan data secara lokal di browser (`localStorage`), tersedia ekspor/impor file JSON agar data aman saat ganti HP atau hapus cache.
 
+### Tahap 2B — AI Task Manager Lokal
+- Memahami instruksi tugas bahasa Indonesia secara lokal berbasis aturan.
+- Mengelompokkan tugas berdasarkan platform dan jenis Like/Follow.
+- Menyusun antrean dan rekomendasi urutan pengerjaan manual.
+- Menampilkan ringkasan Pending, In Progress, dan Completed.
+- Menghitung estimasi reward hanya dari data tugas yang tersedia dan memisahkan satuan Poin, Rp, dan Coin.
+- Meminta konfirmasi sebelum menyimpan usulan tugas baru.
+- Belum menghubungkan model AI/API eksternal dan tidak melakukan Like/Follow otomatis.
+- Dokumentasi: `docs/TAHAP_2B_AI_TASK_MANAGER.md`.
+
 ### Tahap 3 — Peningkatan Lanjutan (Opsional Masa Depan)
 - Migrasi penyimpanan dari `localStorage` ke cloud database (**Supabase PostgreSQL** atau **SQLite/PocketBase**) menggunakan skema `database/schema.sql`.
 - Autentikasi akun **khusus untuk aplikasi VBoost Dashboard** (terpisah dari akun media sosial, tanpa meminta password sosmed).
