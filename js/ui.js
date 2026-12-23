@@ -14,8 +14,22 @@ import {
   escapeHtml,
   formatReward,
   formatDateTime,
-  formatRelativeTime
+  formatRelativeTime,
+  isSafeImageDataUrl
 } from './config.js';
+
+function formatRewardBreakdown(totals, preferredUnit) {
+  const safeTotals = totals && typeof totals === 'object' ? totals : {};
+  const entries = REWARD_UNITS
+    .map((unit) => [unit, Number(safeTotals[unit]) || 0])
+    .filter(([, amount]) => amount !== 0);
+  if (entries.length === 0) return formatReward(0, preferredUnit);
+  return entries.map(([unit, amount]) => formatReward(amount, unit)).join(' · ');
+}
+
+function taskRewardUnit(task, fallbackUnit) {
+  return REWARD_UNITS.includes(task?.rewardUnit) ? task.rewardUnit : fallbackUnit;
+}
 
 function platformBadge(platformId) {
   const pf = PLATFORMS[platformId];
@@ -64,6 +78,7 @@ export function renderSampleBanner(hasSample) {
  * Kartu tugas tunggal dengan tombol aksi aman sesuai status.
  */
 export function renderTaskCard(task, unit) {
+  const rewardUnit = taskRewardUnit(task, unit);
   const pf = PLATFORMS[task.platformId];
   const contentLabel = CONTENT_LABELS[task.contentType] || 'Konten';
   const rewardVal = task.status === 'completed' && task.actualReward !== null
@@ -106,8 +121,8 @@ export function renderTaskCard(task, unit) {
   const proofHtml = task.status === 'completed' && task.proof
     ? `
       <div class="task-proof-box">
-        ${task.proof.previewDataUrl
-          ? `<img src="${task.proof.previewDataUrl}" alt="Pratinjau bukti tugas" class="task-proof-thumb" />`
+        ${isSafeImageDataUrl(task.proof.previewDataUrl)
+          ? `<img src="${escapeHtml(task.proof.previewDataUrl)}" alt="Pratinjau bukti tugas" class="task-proof-thumb" />`
           : ICONS.checkCircle}
         <div>
           <strong>Terverifikasi manual</strong> (${escapeHtml(task.proof.type === 'url' ? 'Tautan Bukti' : task.proof.type === 'screenshot' ? 'Screenshot' : 'Catatan')})<br />
@@ -132,7 +147,7 @@ export function renderTaskCard(task, unit) {
           <p class="task-url mono" title="${escapeHtml(task.normalizedUrl)}">${escapeHtml(shortDisplayUrl(task.normalizedUrl))}</p>
         </div>
         <div class="task-reward-box">
-          <div class="task-reward-val">${escapeHtml(formatReward(rewardVal, unit))}</div>
+          <div class="task-reward-val">${escapeHtml(formatReward(rewardVal, rewardUnit))}</div>
           <div class="task-reward-sub">${escapeHtml(rewardLabel)}</div>
         </div>
       </div>
@@ -231,7 +246,7 @@ function render7DayTrendChart(days, unit) {
     const fill = d.completedCount > 0 ? '#0E5A6D' : '#E2E8F0';
     return `
       <g>
-        <title>${escapeHtml(d.dateLabel)}: ${d.completedCount} tugas (${escapeHtml(formatReward(d.rewardSum, unit))})</title>
+        <title>${escapeHtml(d.dateLabel)}: ${d.completedCount} tugas (${escapeHtml(formatRewardBreakdown(d.rewardByUnit, unit))})</title>
         <rect x="${x}" y="${y}" width="${barW}" height="${barH}" rx="8" fill="${fill}"></rect>
         ${d.completedCount > 0 ? `<text x="${x + barW / 2}" y="${y - 6}" text-anchor="middle" font-size="12" font-weight="700" fill="#0F172A">${d.completedCount}</text>` : ''}
         <text x="${x + barW / 2}" y="160" text-anchor="middle" font-size="11.5" font-weight="600" fill="#475569">${escapeHtml(d.label)}</text>
@@ -280,8 +295,8 @@ export function renderDashboardView({ tasks, stats, settings, hasSample }) {
       <section class="kpi-grid" aria-label="Ringkasan statistik utama">
         <div class="kpi-card kpi-card-accent">
           <div class="kpi-label"><span>Total Reward Tercatat</span>${ICONS.award}</div>
-          <div class="kpi-value">${escapeHtml(formatReward(stats.earnedReward, unit))}</div>
-          <div class="kpi-meta">Potensi belum selesai: ${escapeHtml(formatReward(stats.potentialReward, unit))}</div>
+          <div class="kpi-value">${escapeHtml(formatRewardBreakdown(stats.earnedByUnit, unit))}</div>
+          <div class="kpi-meta">Potensi belum selesai: ${escapeHtml(formatRewardBreakdown(stats.potentialByUnit, unit))}</div>
         </div>
 
         <div class="kpi-card">
@@ -346,7 +361,7 @@ export function renderDashboardView({ tasks, stats, settings, hasSample }) {
                           <div class="platform-row-meta">${pf.completed}/${pf.total} selesai · ${pf.pending + pf.inProgress} aktif</div>
                         </div>
                       </div>
-                      <span class="platform-row-reward">${escapeHtml(formatReward(pf.earnedReward, unit))}</span>
+                      <span class="platform-row-reward">${escapeHtml(formatRewardBreakdown(pf.earnedByUnit, unit))}</span>
                     </div>
                     <div class="progress-track">
                       <div class="progress-fill" style="width:${pct}%; background:${pf.color};"></div>
@@ -673,7 +688,7 @@ export function renderHistoryView({ history, historyFilter, settings }) {
                         <span class="badge badge-neutral">${escapeHtml(meta.label)}</span>
                         ${pf ? `<span>${escapeHtml(pf.name)}</span>` : ''}
                         ${h.rewardDelta !== null && h.rewardDelta !== undefined && h.rewardDelta !== 0
-                          ? `<strong style="color:${h.rewardDelta > 0 ? '#047857' : '#B91C1C'};">${h.rewardDelta > 0 ? '+' : ''}${escapeHtml(formatReward(h.rewardDelta, unit))}</strong>`
+                          ? `<strong style="color:${h.rewardDelta > 0 ? '#047857' : '#B91C1C'};">${h.rewardDelta > 0 ? '+' : ''}${escapeHtml(formatReward(h.rewardDelta, REWARD_UNITS.includes(h.rewardUnit) ? h.rewardUnit : unit))}</strong>`
                           : ''}
                         <span>${escapeHtml(formatDateTime(h.occurredAt))}</span>
                       </div>
@@ -700,7 +715,16 @@ export function renderHistoryView({ history, historyFilter, settings }) {
  */
 export function renderStatsView({ stats, settings }) {
   const unit = settings.rewardUnit;
-  const maxPfReward = Math.max(1, ...stats.byPlatform.map((p) => p.earnedReward));
+  const maxPfRewardByUnit = Object.fromEntries(REWARD_UNITS.map((rewardUnit) => [
+    rewardUnit,
+    Math.max(1, ...stats.byPlatform.map((p) => Number(p.earnedByUnit?.[rewardUnit]) || 0))
+  ]));
+  const platformRewardRows = stats.byPlatform.flatMap((pf) => {
+    const rows = REWARD_UNITS
+      .map((rewardUnit) => ({ pf, rewardUnit, amount: Number(pf.earnedByUnit?.[rewardUnit]) || 0 }))
+      .filter((row) => row.amount !== 0);
+    return rows.length > 0 ? rows : [{ pf, rewardUnit: unit, amount: 0 }];
+  });
   const maxPfTasks = Math.max(1, ...stats.byPlatform.map((p) => p.total));
   const totalActions = Math.max(1, stats.likeCount + stats.followCount);
 
@@ -716,12 +740,12 @@ export function renderStatsView({ stats, settings }) {
       <section class="kpi-grid">
         <div class="kpi-card kpi-card-accent">
           <div class="kpi-label"><span>Total Reward Diterima</span>${ICONS.award}</div>
-          <div class="kpi-value">${escapeHtml(formatReward(stats.earnedReward, unit))}</div>
+          <div class="kpi-value">${escapeHtml(formatRewardBreakdown(stats.earnedByUnit, unit))}</div>
           <div class="kpi-meta">Dari ${stats.completed} tugas terverifikasi</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label"><span>Potensi Reward Aktif</span>${ICONS.clock}</div>
-          <div class="kpi-value">${escapeHtml(formatReward(stats.potentialReward, unit))}</div>
+          <div class="kpi-value">${escapeHtml(formatRewardBreakdown(stats.potentialByUnit, unit))}</div>
           <div class="kpi-meta">${stats.pending + stats.inProgress} tugas belum selesai</div>
         </div>
         <div class="kpi-card">
@@ -755,14 +779,14 @@ export function renderStatsView({ stats, settings }) {
             </div>
           </div>
           <div class="bar-chart-list">
-            ${stats.byPlatform.map((pf) => `
+            ${platformRewardRows.map(({ pf, rewardUnit, amount }) => `
               <div class="bar-row">
                 <div class="bar-row-head">
                   <span class="bar-row-name">${ICONS[pf.platformId]} ${escapeHtml(pf.name)}</span>
-                  <span class="bar-row-val">${escapeHtml(formatReward(pf.earnedReward, unit))}</span>
+                  <span class="bar-row-val">${escapeHtml(formatReward(amount, rewardUnit))}</span>
                 </div>
                 <div class="bar-track">
-                  <div class="bar-fill" style="width:${pf.earnedReward > 0 ? Math.max(4, Math.round((pf.earnedReward / maxPfReward) * 100)) : 0}%; background:${pf.color};"></div>
+                  <div class="bar-fill" style="width:${amount > 0 ? Math.max(4, Math.round((amount / maxPfRewardByUnit[rewardUnit]) * 100)) : 0}%; background:${pf.color};"></div>
                 </div>
               </div>
             `).join('')}

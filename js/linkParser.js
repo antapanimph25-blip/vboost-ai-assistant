@@ -82,6 +82,84 @@ function cleanTrackingParams(urlObj, platformId) {
   return clean.toString();
 }
 
+function buildCanonicalIdentity({ platformId, contentType, targetIdentifier, segments, host }) {
+  const target = String(targetIdentifier || '');
+  if (platformId === 'youtube') {
+    if (contentType === 'video' || contentType === 'shorts') {
+      const id = target.includes(':') ? target.split(':').slice(1).join(':') : segments.at(-1);
+      return `youtube:video:${id}`;
+    }
+    if (contentType === 'channel') return `youtube:channel:${target.toLowerCase()}`;
+  }
+  if (platformId === 'instagram') {
+    if (contentType === 'profile') return `instagram:profile:${target.replace(/^@/, '').toLowerCase()}`;
+    return `instagram:${contentType}:${target.includes(':') ? target.split(':').slice(1).join(':') : segments.at(-1)}`;
+  }
+  if (platformId === 'tiktok') {
+    if (contentType === 'profile') return `tiktok:profile:${target.replace(/^@/, '').toLowerCase()}`;
+    if (contentType === 'shortlink') return `tiktok:shortlink:${host}:${segments[0] || ''}`;
+    return `tiktok:content:${segments.at(-1) || target.toLowerCase()}`;
+  }
+  if (platformId === 'threads') {
+    if (contentType === 'profile') return `threads:profile:${target.replace(/^@/, '').toLowerCase()}`;
+    return `threads:post:${segments.at(-1) || target.toLowerCase()}`;
+  }
+  return `${platformId}:${target.toLowerCase()}`;
+}
+
+function buildCanonicalUrl({ platformId, contentType, targetIdentifier, segments, host, normalizedUrl }) {
+  const target = String(targetIdentifier || '');
+  if (platformId === 'youtube') {
+    if (contentType === 'video' || contentType === 'shorts') {
+      const id = target.includes(':') ? target.split(':').slice(1).join(':') : segments.at(-1);
+      if (id) return `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
+    }
+    if (contentType === 'channel') {
+      if (target.startsWith('@')) return `https://www.youtube.com/${target.toLowerCase()}`;
+      if (['channel', 'c', 'user'].includes(segments[0]) && segments[1]) {
+        return `https://www.youtube.com/${segments[0]}/${encodeURIComponent(segments[1])}`;
+      }
+    }
+  }
+  if (platformId === 'instagram') {
+    if (contentType === 'profile') return `https://www.instagram.com/${target.replace(/^@/, '').toLowerCase()}/`;
+    const code = target.includes(':') ? target.split(':').slice(1).join(':') : segments.at(-1);
+    if (code) return `https://www.instagram.com/${contentType === 'reel' ? 'reel' : 'p'}/${encodeURIComponent(code)}/`;
+  }
+  if (platformId === 'tiktok') {
+    if (contentType === 'shortlink') return `https://${host}/${encodeURIComponent(segments[0] || '')}/`;
+    if (contentType === 'profile') return `https://www.tiktok.com/${target.toLowerCase()}`;
+    if (segments[0]?.startsWith('@') && segments[1] && segments[2]) {
+      return `https://www.tiktok.com/${segments[0].toLowerCase()}/${segments[1]}/${encodeURIComponent(segments[2])}`;
+    }
+  }
+  if (platformId === 'threads') {
+    if (contentType === 'profile') return `https://www.threads.net/${target.toLowerCase()}`;
+    if (segments[0]?.startsWith('@') && segments[1] === 'post' && segments[2]) {
+      return `https://www.threads.net/${segments[0].toLowerCase()}/post/${encodeURIComponent(segments[2])}`;
+    }
+  }
+
+  try {
+    const url = new URL(normalizedUrl);
+    url.protocol = 'https:';
+    url.hostname = url.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
+    return url.toString();
+  } catch {
+    return normalizedUrl;
+  }
+}
+
+/**
+ * Kunci identitas konten untuk mendeteksi URL ekuivalen, misalnya
+ * youtu.be/ID dan youtube.com/watch?v=ID dianggap tugas yang sama.
+ */
+export function getCanonicalTaskKey(rawUrl) {
+  const parsed = parseTaskUrl(rawUrl);
+  return parsed.valid ? parsed.canonicalKey : null;
+}
+
 /**
  * Menganalisis satu URL menjadi objek tugas terstruktur.
  */
@@ -230,9 +308,24 @@ export function parseTaskUrl(rawInput, { existingTasks = [], defaultLikeReward =
     };
   }
 
-  const normalizedUrl = cleanTrackingParams(urlObj, platformId);
+  const cleanedUrl = cleanTrackingParams(urlObj, platformId);
+  const canonicalKey = buildCanonicalIdentity({
+    platformId,
+    contentType,
+    targetIdentifier,
+    segments,
+    host
+  });
+  const normalizedUrl = buildCanonicalUrl({
+    platformId,
+    contentType,
+    targetIdentifier,
+    segments,
+    host,
+    normalizedUrl: cleanedUrl
+  });
   const existingDuplicate = existingTasks.find(
-    (t) => t.normalizedUrl.toLowerCase() === normalizedUrl.toLowerCase() && t.actionType === suggestedAction
+    (t) => t && t.actionType === suggestedAction && getCanonicalTaskKey(t.normalizedUrl) === canonicalKey
   );
 
   const estimatedReward = suggestedAction === 'follow'
@@ -243,6 +336,7 @@ export function parseTaskUrl(rawInput, { existingTasks = [], defaultLikeReward =
     valid: true,
     rawUrl,
     normalizedUrl,
+    canonicalKey,
     platformId,
     platformName: PLATFORMS[platformId].name,
     contentType,
@@ -267,7 +361,7 @@ export function parseBulkTaskText(rawText, options = {}) {
   for (const url of urls) {
     const parsed = parseTaskUrl(url, options);
     if (parsed.valid) {
-      const batchKey = `${parsed.normalizedUrl.toLowerCase()}::${parsed.actionType}`;
+      const batchKey = `${parsed.canonicalKey}::${parsed.actionType}`;
       if (seenInBatch.has(batchKey)) {
         parsed.isDuplicate = true;
         parsed.duplicateReason = 'Duplikat dalam teks yang sama';

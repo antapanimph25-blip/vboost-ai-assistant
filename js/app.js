@@ -8,13 +8,16 @@ import {
   escapeHtml,
   formatReward,
   formatDateTime,
-  isSafeHttpUrl
+  isSafeHttpUrl,
+  isSafeImageDataUrl,
+  REWARD_UNITS
 } from './config.js';
 
 import { parseBulkTaskText } from './linkParser.js';
 
 import {
   initStorage,
+  getStorageWarning,
   getState,
   getSettings,
   updateSettings,
@@ -66,6 +69,10 @@ const appState = {
     previewDataUrl: null
   }
 };
+
+function taskRewardUnit(task) {
+  return REWARD_UNITS.includes(task?.rewardUnit) ? task.rewardUnit : getSettings().rewardUnit;
+}
 
 let mainEl;
 let modalRootEl;
@@ -256,8 +263,8 @@ function renderVerifyProofInputs(type) {
       <div class="form-field">
         <span class="form-label">Unggah Screenshot Bukti</span>
         <label class="file-drop" for="proof-file-input">
-          ${previewDataUrl
-            ? `<img src="${previewDataUrl}" alt="Pratinjau screenshot" class="proof-preview-img" />`
+          ${isSafeImageDataUrl(previewDataUrl)
+            ? `<img src="${escapeHtml(previewDataUrl)}" alt="Pratinjau screenshot" class="proof-preview-img" />`
             : `${ICONS.image}`}
           <span style="font-size:13px; font-weight:600; color:var(--ink-primary);">
             ${fileName ? escapeHtml(fileName) : 'Ketuk untuk memilih gambar dari galeri HP'}
@@ -282,7 +289,7 @@ function showVerifyModal(taskId) {
   const task = getTaskById(taskId);
   if (!task) return;
   const pf = PLATFORMS[task.platformId];
-  const unit = getSettings().rewardUnit;
+  const unit = taskRewardUnit(task);
   const actionLabel = task.actionType === 'follow' ? 'Follow' : 'Like';
 
   appState.verifyProofState = {
@@ -346,7 +353,7 @@ function showVerifyModal(taskId) {
 function showProofModal(taskId) {
   const task = getTaskById(taskId);
   if (!task || !task.proof) return;
-  const unit = getSettings().rewardUnit;
+  const unit = taskRewardUnit(task);
   const pf = PLATFORMS[task.platformId];
   const proofTypeLabel = task.proof.type === 'url'
     ? 'Tautan Bukti'
@@ -369,8 +376,8 @@ function showProofModal(taskId) {
       </div>
       <div class="form-field">
         <span class="form-label">Jenis Bukti: ${escapeHtml(proofTypeLabel)}</span>
-        ${task.proof.previewDataUrl
-          ? `<img src="${task.proof.previewDataUrl}" alt="Bukti screenshot tugas" style="width:100%; max-height:280px; object-fit:contain; border-radius:10px; border:1px solid var(--border-subtle);" />`
+        ${isSafeImageDataUrl(task.proof.previewDataUrl)
+          ? `<img src="${escapeHtml(task.proof.previewDataUrl)}" alt="Bukti screenshot tugas" style="width:100%; max-height:280px; object-fit:contain; border-radius:10px; border:1px solid var(--border-subtle);" />`
           : ''}
         <div class="modal-info-box">
           ${task.proof.type === 'url' && isSafeHttpUrl(task.proof.reference)
@@ -389,7 +396,7 @@ function showProofModal(taskId) {
 function showEditModal(taskId) {
   const task = getTaskById(taskId);
   if (!task) return;
-  const unit = getSettings().rewardUnit;
+  const unit = taskRewardUnit(task);
 
   openModal(`
     <div class="modal-header">
@@ -467,12 +474,14 @@ function compressImageFile(file) {
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
+        if (!img.width || !img.height) { resolve(null); return; }
         const maxW = 480;
         const scale = img.width > maxW ? maxW / img.width : 1;
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
         const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(null); return; }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         resolve(canvas.toDataURL('image/jpeg', 0.7));
       };
@@ -567,7 +576,7 @@ function handleGlobalClick(e) {
       }
       const task = getTaskById(taskId);
       if (!task) return;
-      const res = startTaskWithConfirmation(taskId);
+      const res = startTaskWithConfirmation(taskId, { confirmedManual: checked });
       if (!res.ok) {
         showModalError(res.error);
         return;
@@ -670,11 +679,13 @@ function handleGlobalClick(e) {
 
     case 'confirm-delete-task': {
       const res = deleteTask(payload);
-      closeModal();
-      if (res.ok) {
-        renderApp();
-        showToast('Tugas dihapus.', 'info');
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        break;
       }
+      closeModal();
+      renderApp();
+      showToast('Tugas dihapus.', 'info');
       break;
     }
 
@@ -779,17 +790,26 @@ function handleGlobalClick(e) {
 
     case 'confirm-clear-sample': {
       const res = clearSampleData();
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        break;
+      }
       closeModal();
       renderApp();
       showToast(`${res.removedCount} data contoh dihapus.`, 'info');
       break;
     }
 
-    case 'restore-sample':
-      restoreSampleData();
+    case 'restore-sample': {
+      const res = restoreSampleData();
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        break;
+      }
       renderApp();
       showToast('Data contoh dimuat ulang.', 'success');
       break;
+    }
 
     case 'prompt-reset-all':
       showConfirmModal({
@@ -800,12 +820,17 @@ function handleGlobalClick(e) {
       });
       break;
 
-    case 'confirm-reset-all':
-      resetAllData();
+    case 'confirm-reset-all': {
+      const res = resetAllData();
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        break;
+      }
       closeModal();
       renderApp();
       showToast('Semua data lokal telah dibersihkan.', 'info');
       break;
+    }
   }
 }
 
@@ -871,13 +896,37 @@ async function handleGlobalChange(e) {
 
   if (target.id === 'proof-file-input' && target.files && target.files[0]) {
     const file = target.files[0];
-    if (!file.type.startsWith('image/')) {
-      showModalError('Harap pilih file gambar (JPG, PNG, atau WebP).');
+    const resetProofFile = () => {
+      appState.verifyProofState = {
+        ...appState.verifyProofState,
+        type: 'screenshot',
+        fileName: '',
+        mime: null,
+        sizeKb: null,
+        previewDataUrl: null
+      };
+      const container = document.getElementById('proof-input-container');
+      if (container) container.innerHTML = renderVerifyProofInputs('screenshot');
+    };
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) {
+      resetProofFile();
+      showModalError('Harap pilih file gambar JPG, PNG, WebP, atau GIF yang valid.');
+      return;
+    }
+    if (!file.size || file.size > 15 * 1024 * 1024) {
+      resetProofFile();
+      showModalError('Ukuran screenshot harus lebih dari 0 dan maksimal 15 MB.');
       return;
     }
     const previewDataUrl = await compressImageFile(file);
+    if (!isSafeImageDataUrl(previewDataUrl)) {
+      resetProofFile();
+      showModalError('Screenshot tidak dapat dibaca sebagai gambar yang valid. Pilih file lain.');
+      return;
+    }
     appState.verifyProofState = {
       ...appState.verifyProofState,
+      type: 'screenshot',
       fileName: file.name,
       mime: file.type,
       sizeKb: Math.round((file.size / 1024) * 10) / 10,
@@ -912,7 +961,11 @@ function handleGlobalSubmit(e) {
     const rewardUnit = document.getElementById('setting-unit')?.value || 'Poin';
     const defaultLikeReward = document.getElementById('setting-like-reward')?.value || 0;
     const defaultFollowReward = document.getElementById('setting-follow-reward')?.value || 0;
-    updateSettings({ rewardUnit, defaultLikeReward, defaultFollowReward });
+    const res = updateSettings({ rewardUnit, defaultLikeReward, defaultFollowReward });
+    if (!res.ok) {
+      showToast(res.error, 'error');
+      return;
+    }
     renderApp();
     showToast('Preferensi reward berhasil disimpan.', 'success');
   }
@@ -951,6 +1004,8 @@ function boot() {
   });
 
   renderApp();
+  const warning = getStorageWarning();
+  if (warning) showToast(warning, 'warn');
 }
 
 document.addEventListener('DOMContentLoaded', boot);

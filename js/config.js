@@ -96,6 +96,12 @@ export const CONTENT_LABELS = {
 };
 
 export const REWARD_UNITS = ['Poin', 'Rp', 'Coin'];
+export const VALID_STATUSES = ['pending', 'in_progress', 'completed'];
+export const VALID_ACTIONS = ['like', 'follow'];
+export const VALID_CONTENT_TYPES = Object.keys(CONTENT_LABELS);
+export const VALID_PROOF_TYPES = ['note', 'url', 'screenshot'];
+export const VALID_HISTORY_EVENTS = ['created', 'started', 'completed', 'reopened', 'edited', 'deleted', 'backup_imported'];
+export const MAX_PROOF_DATA_URL_LENGTH = 1500000;
 
 /**
  * Ikon SVG sederhana & tajam (tanpa ketergantungan library eksternal)
@@ -152,6 +158,34 @@ export function isSafeHttpUrl(url) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Memvalidasi data URL gambar bukti secara ketat.
+ * Hanya JPEG/PNG/WebP base64 dengan magic bytes yang sesuai yang diterima,
+ * sehingga string hasil impor tidak dapat menyuntikkan atribut HTML.
+ */
+export function isSafeImageDataUrl(value) {
+  if (typeof value !== 'string' || value.length > MAX_PROOF_DATA_URL_LENGTH) return false;
+  const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match || match[2].length % 4 !== 0) return false;
+
+  let binary;
+  try {
+    binary = atob(match[2]);
+  } catch {
+    return false;
+  }
+  if (binary.length < 12) return false;
+
+  const bytes = Array.from(binary.slice(0, 12), (ch) => ch.charCodeAt(0));
+  if (match[1] === 'jpeg') {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (match[1] === 'png') {
+    return bytes.slice(0, 8).join(',') === '137,80,78,71,13,10,26,10';
+  }
+  return binary.slice(0, 4) === 'RIFF' && binary.slice(8, 12) === 'WEBP';
 }
 
 /**
@@ -243,6 +277,7 @@ export function buildSampleSeed() {
       status: 'completed',
       estimatedReward: 150,
       actualReward: 150,
+      rewardUnit: 'Poin',
       userConfirmedOpen: true,
       userConfirmedDone: true,
       proof: {
@@ -272,6 +307,7 @@ export function buildSampleSeed() {
       status: 'completed',
       estimatedReward: 250,
       actualReward: 250,
+      rewardUnit: 'Poin',
       userConfirmedOpen: true,
       userConfirmedDone: true,
       proof: {
@@ -301,6 +337,7 @@ export function buildSampleSeed() {
       status: 'in_progress',
       estimatedReward: 120,
       actualReward: null,
+      rewardUnit: 'Poin',
       userConfirmedOpen: true,
       userConfirmedDone: false,
       proof: null,
@@ -323,6 +360,7 @@ export function buildSampleSeed() {
       status: 'pending',
       estimatedReward: 250,
       actualReward: null,
+      rewardUnit: 'Poin',
       userConfirmedOpen: false,
       userConfirmedDone: false,
       proof: null,
@@ -345,6 +383,7 @@ export function buildSampleSeed() {
       status: 'pending',
       estimatedReward: 300,
       actualReward: null,
+      rewardUnit: 'Poin',
       userConfirmedOpen: false,
       userConfirmedDone: false,
       proof: null,
